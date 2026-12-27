@@ -32,7 +32,7 @@ const mark = (v) => (v.color && !(v.type === '기일' && v.color === '11') && !(
 const own = (v) => v.cal === S.set.work;
 export const tag = (v) => `<b class="tag t${own(v) ? v.ti : 'x'}">${esc(own(v) ? (v.typeTag && v.type === '기타' ? v.typeTag.slice(0, 4) : v.t0 && v.type === '미팅' ? v.t0 : v.type) : calOf(v.cal)?.name.replace(/_?일정$/, '') || '일정')}</b>`;
 export const label = (v) => (pref.raw ? v.title : v.work ? (v.client && v.client !== v.name ? v.client + ' ' : '') + v.name : v.title.replace(/^\[[完완]\]\s*/, ''));
-const chip = (v) => `<button type="button" class="chip${v.closed ? ' done' : ''}${v.status === 'drop' ? ' drop' : ''}" data-k="${esc(v.k)}"${canEdit(v.cal) ? ' draggable="true"' : ''} title="${esc(v.title)}">${tag(v)}<span>${esc(label(v))}</span>${mark(v)}</button>`;
+const chip = (v) => `<button type="button" class="chip${v.closed ? ' done' : ''}" data-k="${esc(v.k)}"${canEdit(v.cal) ? ' draggable="true"' : ''} title="${esc(v.title)}">${tag(v)}<span>${esc(label(v))}</span>${mark(v)}</button>`;
 
 export function card(v, { date = false } = {}) {
   const late = !v.closed && v.type !== '기일' && v.due && v.due < v.s;

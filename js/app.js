@@ -64,12 +64,12 @@ document.addEventListener('keydown', (e) => {
   e.preventDefault();
 });
 
-// PDF를 화면 아무 데나 끌어다 놓으면 통지서로 읽는다.
+// PDF를 화면 아무 데나 끌어다 놓으면 통지서로 읽는다. 안내는 파일을 끌고 있는 동안만 맨 위 줄에 뜬다(일정을 가리지 않게).
 const hasFile = (e) => [...(e.dataTransfer?.types || [])].includes('Files');
-document.addEventListener('dragover', (e) => { if (hasFile(e)) { e.preventDefault(); document.body.classList.add('drop'); } });
-document.addEventListener('dragleave', (e) => { if (!e.relatedTarget) document.body.classList.remove('drop'); });
+let dragT = 0; const fileDrag = (on) => { clearTimeout(dragT); document.body.classList.toggle('filedrag', on); if (on) dragT = setTimeout(() => fileDrag(false), 800); }; // 창 밖으로 나가거나 취소하면 dragover가 끊긴다
+document.addEventListener('dragover', (e) => { if (hasFile(e)) { e.preventDefault(); fileDrag(!$('dialog[open]')); } });
 document.addEventListener('drop', (e) => {
-  if (!hasFile(e)) return; e.preventDefault(); document.body.classList.remove('drop');
+  if (!hasFile(e)) return; e.preventDefault(); fileDrag(false);
   const f = [...e.dataTransfer.files].filter((x) => /\.pdf$/i.test(x.name)); if (!f.length) return toast('PDF 파일만 넣을 수 있습니다.');
   if (!S.set.work) return toast('먼저 구글 캘린더를 연결해 주세요.'); if (!$('dialog[open]')) openNotices(f);
 });

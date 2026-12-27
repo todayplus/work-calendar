@@ -75,6 +75,19 @@ await step('통지서 PDF → [OA검토]·[기일] 두 건', async () => {
   const mk = [...G.ev.values()].filter((e) => /\[(기일|OA검토)\]\[부분\]SP26-901/.test(e.summary)); assert.equal(mk.length, 2);
   const due = mk.find((e) => e.summary.includes('기일')); assert.equal(due.start.date, plus(58)); assert.equal(due.colorId, '11'); assert.match(due.description, /10-2026-0123456<\/p><p>2026\.08\.31 출원<\/p><p>부분<\/p><p>29\.2<\/p><p>건설기술심사과 김하늘 심사관\(042-481-0000\)<\/p><p>제출기일 : /);
 });
+await step('끌어다 놓기 안내: 끄는 동안만, 일정을 가리지 않게', async () => {
+  put({ id: 'ccccc2', summary: '[完-포기][홍길동][출원]SP26-902_가온테크_포기한 건', ...all(T) }); await pg.click('#pill'); await pg.waitForSelector('.chip:has-text("포기한 건")');
+  const guides = () => pg.evaluate(() => [...document.querySelectorAll('*')].filter((x) => ['::before', '::after'].some((q) => /PDF/.test(getComputedStyle(x, q).content))).map((x) => x.tagName));
+  const fire = (type, name) => pg.evaluate(([type, name]) => { const d = new DataTransfer(); d.items.add(new File(['x'], name)); document.querySelector('.cell').dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: d })); }, [type, name]);
+  assert.deepEqual(await guides(), []); await fire('dragover', 'a.pdf'); assert.deepEqual(await guides(), ['BODY']); await pg.screenshot({ path: OUT + '/drag.png' });
+  const [bottom, cell] = await pg.evaluate(() => [parseFloat(getComputedStyle(document.body, '::after').height) + 16, document.querySelector('.cell').getBoundingClientRect().top]); assert.ok(bottom < cell);
+  await pg.waitForTimeout(1000); assert.deepEqual(await guides(), []); // 놓지 않고 나가면 저절로 사라진다
+  await fire('dragover', 'a.txt'); await fire('drop', 'a.txt'); assert.deepEqual(await guides(), []); await pg.waitForSelector('text=PDF 파일만');
+  await fire('drop', 'a.pdf'); await pg.waitForSelector('text=PDF를 읽지 못했습니다'); // 깨진 PDF
+  const tmp = await ctx.newPage(); await tmp.setContent(NOTICE); const b64 = (await tmp.pdf()).toString('base64'); await tmp.close();
+  await pg.evaluate(async (b) => { const d = new DataTransfer(); d.items.add(new File([await (await fetch('data:application/pdf;base64,' + b)).blob()], '통지서.pdf')); document.querySelector('.cell').dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: d })); }, b64);
+  await pg.waitForSelector('text=의견제출통지서 등록'); await pg.click('dialog [data-close]');
+});
 await step('같은 통지서를 다시 넣으면 중복 등록을 막는다', async () => {
   const tmp = await ctx.newPage(); await tmp.setContent(NOTICE); const buffer = await tmp.pdf(); await tmp.close();
   const [fc] = await Promise.all([pg.waitForEvent('filechooser'), pg.click('[data-pdf]')]); await fc.setFiles({ name: '통지서.pdf', mimeType: 'application/pdf', buffer });

@@ -82,7 +82,9 @@ dialog section{margin-top:16px}dialog h3{font-size:14px;margin-bottom:6px}.detai
 .menu{border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink);padding:12px 14px;width:min(330px,calc(100vw - 16px));margin:0;inset:auto;box-shadow:0 10px 30px #0003}.menu h4{font-size:13px;margin:10px 0 6px}.menu h4:first-child{margin-top:0}
 #toast{position:fixed;inset:auto auto 26px 50%;transform:translateX(-50%);margin:0;border:0;background:light-dark(#1d2027,#eceef3);color:light-dark(#fff,#14161c);border-radius:9px;padding:10px 10px 10px 16px;display:flex;gap:12px;align-items:center;font-size:14.5px;max-width:min(560px,calc(100vw - 20px));width:max-content;box-shadow:0 8px 28px #0005}#toast button{background:none;border:0;color:light-dark(#aebfff,#2447c8);font-weight:700;white-space:nowrap}
 
-.drop::after{content:"의견제출통지서 PDF를 여기에 놓으세요";position:fixed;inset:12px;z-index:20;display:grid;place-items:center;font-size:22px;font-weight:700;color:var(--main);background:color-mix(in srgb,var(--soft) 88%,transparent);border:3px dashed var(--main);border-radius:14px;pointer-events:none}
+.filedrag::before{content:"";position:fixed;inset:0;z-index:20;border:3px solid var(--main);pointer-events:none}
+.filedrag::after{content:"PDF를 놓으면 통지서로 등록합니다 (화면 어디나)";position:fixed;top:0;left:50%;transform:translateX(-50%);z-index:21;padding:8px 18px;font-size:14.5px;font-weight:700;white-space:nowrap;color:var(--onmain);background:var(--main);border-radius:0 0 10px 10px;pointer-events:none}
+.filedrag [data-pdf]{background:var(--main);color:var(--onmain);border-color:var(--main)}
 .pair{border:1px solid var(--line);border-radius:9px;padding:6px 12px 10px;margin-top:8px}.pair output{display:block;font-size:13.5px;margin-top:4px}.pair .row{justify-content:space-between}.pair input[type=date]{width:auto}
 dialog.wide-dlg{width:min(1400px,calc(100vw - 24px));height:min(94dvh,1100px);max-height:none}.wide-dlg iframe{flex:1;width:100%;border:0;background:#fff;min-height:0}.wide-dlg .bar{border-bottom:1px solid var(--line)}.wide-dlg details{padding:6px 18px;font-size:13.5px;max-height:30%;overflow:auto;flex:none}.wide-dlg details li{padding:2px 0}
 
