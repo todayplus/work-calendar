@@ -112,10 +112,10 @@ export function render() {
   const od = overdue().length, f = pref.types.length + (pref.right ? 1 : 0) + (pref.doneMode === 'hide' ? 1 : 0);
   $('.bar', root).innerHTML = `<div class="nav"><button type="button" class="iconbtn" data-go="-1" aria-label="이전">${icon('left')}</button><button type="button" data-go="0">오늘</button><button type="button" class="iconbtn" data-go="1" aria-label="다음">${icon('right')}</button></div>
     <h2><label>${title()}<input type="date" value="${st.day}" aria-label="날짜로 이동"></label></h2>
-    ${od ? `<button type="button" class="warnbtn" data-roll="past">밀린 일 ${od}</button>` : ''}
+    <div class="tools">${od ? `<button type="button" class="warnbtn" data-roll="past">밀린 일 ${od}</button>` : ''}
     <button type="button" data-pdf title="의견제출통지서 PDF로 [OA검토]·[기일] 등록">${icon('doc')}<span>통지서 등록</span></button>
     <button type="button" data-filter class="${f ? 'on' : ''}">${icon('filter')}<span>거르기${f ? ' ' + f : ''}</span></button>
-    <div class="seg" role="group" aria-label="보기">${VIEWS.map(([v, n]) => `<button type="button" data-view="${v}" aria-pressed="${pref.view === v}">${n}</button>`).join('')}</div>`;
+    <div class="seg" role="group" aria-label="보기">${VIEWS.map(([v, n]) => `<button type="button" data-view="${v}" aria-pressed="${pref.view === v}">${n}</button>`).join('')}</div></div>`;
   root.dataset.view = pref.view;
   const stage = $('.stage', root), y = stage.scrollTop;
   const side = $('.side', root); side.hidden = pref.view === 'day' || pref.view === 'list';

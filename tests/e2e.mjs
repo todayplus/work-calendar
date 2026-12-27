@@ -116,6 +116,18 @@ await pg.keyboard.press('g'); await pg.waitForTimeout(300); await pg.screenshot(
 const shot = async (name, w, h, dark, setup, mobile) => { const c = await b.newContext({ viewport: { width: w, height: h }, colorScheme: dark ? 'dark' : 'light', deviceScaleFactor: mobile ? 2 : 1, hasTouch: !!mobile, isMobile: !!mobile, timezoneId: 'Asia/Seoul', locale: 'ko-KR' }); const p = await c.newPage(); p.on('pageerror', (e) => errs.push(name + ' ' + e.stack)); await p.goto(URL0 + '?demo=1'); await p.waitForSelector('.chip'); await setup?.(p); await p.waitForTimeout(250); const over = await p.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1); if (over) errs.push(name + ' 가로 넘침'); await p.screenshot({ path: `${OUT}/${name}.png` }); await c.close(); };
 await shot('d-month', 1366, 768); await shot('d-week', 1366, 768, true, (p) => p.keyboard.press('w')); await shot('d-day', 1366, 768, false, (p) => p.keyboard.press('d')); await shot('d-dash', 1366, 1500, false, (p) => p.keyboard.press('g'));
 await shot('m-month', 390, 844, false, null, true); await shot('m-dash', 390, 1900, false, (p) => p.click('[data-tab=dash]'), true); await shot('m-edit', 390, 844, true, (p) => p.click('.fab'), true); await shot('m-week', 390, 844, false, (p) => p.click('[data-view=week]'), true); await shot('m-weekly', 390, 844, false, async (p) => { await p.click('[data-tab=dash]'); await p.click('[data-week]'); await p.waitForTimeout(600); }, true); await shot('m-detail', 390, 844, false, (p) => p.click('.side .cardmain'), true);
+await step('휴대폰 폭에서 도구 줄이 잘리지 않는다', async () => {
+  for (const w of [320, 344, 360, 384, 412, 480, 700]) {
+    const c = await b.newContext({ viewport: { width: w, height: 800 }, isMobile: true, hasTouch: true, timezoneId: 'Asia/Seoul', locale: 'ko-KR' }), p = await c.newPage(); await p.goto(URL0 + '?demo=1'); await p.waitForSelector('.chip');
+    for (const v of ['month', 'week', 'day', 'list', 'dash']) {
+      await p.click(v === 'dash' ? '[data-tab=dash]' : `[data-view=${v}]`); await p.waitForTimeout(60);
+      const bad = await p.evaluate(() => { const bar = [...document.querySelectorAll('.bar')].find((x) => x.offsetParent), out = []; for (const x of bar.querySelectorAll('button')) { const r = x.getBoundingClientRect(), s = x.closest('.seg')?.getBoundingClientRect(); if (r.width && (r.left < 0 || r.right > innerWidth || r.width < 28 || x.scrollWidth > x.clientWidth + 1 || (s && (r.right > s.right + 1 || r.left < s.left - 1)))) out.push(x.textContent.trim()); } return out; });
+      assert.deepEqual(bad, [], `${w}px ${v}`); if (v === 'month') assert.ok(await p.isVisible('[data-roll]'));
+    }
+    if (w === 360) { await p.click('[data-tab=cal]'); await p.click('[data-view=month]'); await p.waitForTimeout(100); await p.screenshot({ path: OUT + '/m360-month.png' }); await p.click('[data-view=week]'); await p.waitForTimeout(100); await p.screenshot({ path: OUT + '/m360-week.png' }); }
+    await c.close();
+  }
+});
 await step('서비스 워커와 오프라인 열기', async () => { await pg.evaluate(() => navigator.serviceWorker.ready); await pg.waitForTimeout(500); await pg.reload(); srv.closeAllConnections(); await new Promise((ok) => srv.close(ok)); await pg.reload(); await pg.waitForSelector('.chip,.kpi', { timeout: 8000 }); });
 console.log(errs.length ? '오류:\n' + errs.join('\n') : '화면 오류 없음'); if (errs.length) process.exitCode = 1;
 console.log(`e2e: ${n}개 통과`); await b.close(); process.exit();

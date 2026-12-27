@@ -1,5 +1,5 @@
 // 오프라인 캐시 — 앱 화면 파일만 저장한다(구글 로그인·캘린더 요청은 건드리지 않음).
-const VERSION = '1.1.1';
+const VERSION = '1.1.2';
 const CACHE = `work-calendar-${VERSION}`;
 const ASSETS = ['./', './index.html', './app.webmanifest', './css/style.css', ...['app', 'auth', 'calendar', 'config', 'dashboard', 'dates', 'demo', 'docs', 'editor', 'oa', 'rules', 'store', 'sync', 'ui', 'weekly'].map((n) => `./js/${n}.js`), './icons/icon-32.png', './icons/icon-192.png', './icons/icon-512.png'];
 self.addEventListener('install', (e) => e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS.map((u) => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting())));
