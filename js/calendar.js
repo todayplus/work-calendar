@@ -64,7 +64,8 @@ function month(root) {
   const weeks = Math.ceil((diff(from, end) + 1) / 7);
   const head = DOW.map((_, i) => (i + pref.first) % 7).map((i) => `<div class="dn d${i}">${DOW[i]}</div>`).join('');
   const body = $('.grid', root) || root;
-  const avail = root.clientHeight - 26, h = Math.max(root.clientWidth < 640 ? 58 : 92, Math.floor(avail / weeks));
+  // 휴대폰에서는 .stage 높이가 내용에 따라 늘어나므로 화면(.body) 높이로 잰다. 남는 아래쪽에는 고른 날의 일정이 보인다.
+  const avail = (phone() ? Math.round(root.parentElement.clientHeight * 0.64) : root.clientHeight) - 26, h = Math.max(root.clientWidth < 640 ? 58 : 92, Math.floor(avail / weeks));
   const small = root.clientWidth < 640;
   const fit = Math.max(1, Math.floor((h - 27) / (small ? 15 : 21)));
   let html = '';
@@ -106,6 +107,15 @@ function list(root) {
 
 const title = () => (pref.view === 'month' ? `${st.day.slice(0, 4)}년 ${+st.day.slice(5, 7)}월` : pref.view === 'week' ? (() => { const f = weekStart(st.day, pref.first), e = add(f, 6); return `${+f.slice(5, 7)}월 ${+f.slice(8)}일 ~ ${+e.slice(5, 7)}월 ${+e.slice(8)}일`; })() : pref.view === 'day' ? ko(st.day) : `${short(st.day)}부터`);
 
+const phone = () => matchMedia('(max-width:760px)').matches;
+let aim = true; // 다음에 그릴 때 고른 날이 보이게 스크롤한다(처음 열 때, 오늘, 날짜 고르기, 보기 바꾸기)
+function reveal() {
+  const box = phone() && /month|week/.test(pref.view) ? $('#cal .body') : $('#cal .stage'); if (pref.view === 'day') return;
+  box.scrollTop = 0; const c = $(`#cal .cell[data-d="${st.day}"]`); if (!c) return;
+  const b = box.getBoundingClientRect(), r = c.getBoundingClientRect();
+  if (r.bottom > b.bottom) box.scrollTop = pref.view === 'week' ? r.top - b.top : r.top - b.top - Math.max(0, (b.height - r.height) / 2);
+}
+
 export function render() {
   const root = $('#cal'); if (root.hidden) return;
   if (!$('.stage', root)) root.innerHTML = '<div class="bar"></div><div class="body"><div class="stage"></div><aside class="side"></aside></div>';
@@ -117,14 +127,14 @@ export function render() {
     <button type="button" data-filter class="${f ? 'on' : ''}">${icon('filter')}<span>거르기${f ? ' ' + f : ''}</span></button>
     <div class="seg" role="group" aria-label="보기">${VIEWS.map(([v, n]) => `<button type="button" data-view="${v}" aria-pressed="${pref.view === v}">${n}</button>`).join('')}</div></div>`;
   root.dataset.view = pref.view;
-  const stage = $('.stage', root), y = stage.scrollTop;
+  const stage = $('.stage', root), body = $('.body', root), y = stage.scrollTop, by = body.scrollTop;
   const side = $('.side', root); side.hidden = pref.view === 'day' || pref.view === 'list';
   if (!side.hidden) side.innerHTML = dayPanel(st.day);
-  ({ month, week, day, list })[pref.view](stage); stage.scrollTop = y;
+  ({ month, week, day, list })[pref.view](stage); stage.scrollTop = y; body.scrollTop = by; if (aim) { aim = false; reveal(); }
 }
 export function go(n) {
   st.day = !n ? today() : pref.view === 'month' ? (() => { const d = addMonths(st.day, n); return d.slice(0, 7) === today().slice(0, 7) ? today() : monthStart(d); })() : add(st.day, n * (pref.view === 'week' ? 7 : pref.view === 'list' ? 30 : 1));
-  render();
+  aim = true; render();
 }
 function select(d) {
   if (st.day.slice(0, 7) !== d.slice(0, 7) && pref.view === 'month') { st.day = d; return render(); }
@@ -160,7 +170,7 @@ export function bind() {
     if (x.tick) return toggleDone(x.tick);
     if (x.k) { if (root.dataset.view === 'month' && innerWidth < 760 && b.classList.contains('chip')) return select(b.closest('.cell').dataset.d); return openDetail(x.k); }
     if (x.go !== undefined) return go(+x.go);
-    if (x.view) { savePref({ view: x.view }); return render(); }
+    if (x.view) { savePref({ view: x.view }); aim = true; return render(); }
     if (x.roll) return openRoll(x.roll);
     if ('pdf' in x) return S.set.work ? pickNotice() : toast('먼저 구글 캘린더를 연결해 주세요.');
     if ('filter' in x) return filterMenu(b);
@@ -171,7 +181,7 @@ export function bind() {
   });
   root.addEventListener('dblclick', (e) => { const c = e.target.closest('.cell'); if (c && !e.target.closest('button')) openEdit({ s: c.dataset.d }); });
   root.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.classList.contains('cell')) select(e.target.dataset.d); });
-  root.addEventListener('change', (e) => { if (e.target.type === 'date' && e.target.value) { st.day = e.target.value; render(); } });
+  root.addEventListener('change', (e) => { if (e.target.type === 'date' && e.target.value) { st.day = e.target.value; aim = true; render(); } });
   // 끌어서 다른 날로
   let drag = null;
   root.addEventListener('dragstart', (e) => { const c = e.target.closest?.('.chip'); if (!c) return; drag = { k: c.dataset.k, from: c.closest('.cell').dataset.d }; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', c.title); c.classList.add('dragging'); });

@@ -115,17 +115,34 @@ await pg.keyboard.press('g'); await pg.waitForTimeout(300); await pg.screenshot(
 // 화면 그림(예시 자료)
 const shot = async (name, w, h, dark, setup, mobile) => { const c = await b.newContext({ viewport: { width: w, height: h }, colorScheme: dark ? 'dark' : 'light', deviceScaleFactor: mobile ? 2 : 1, hasTouch: !!mobile, isMobile: !!mobile, timezoneId: 'Asia/Seoul', locale: 'ko-KR' }); const p = await c.newPage(); p.on('pageerror', (e) => errs.push(name + ' ' + e.stack)); await p.goto(URL0 + '?demo=1'); await p.waitForSelector('.chip'); await setup?.(p); await p.waitForTimeout(250); const over = await p.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1); if (over) errs.push(name + ' 가로 넘침'); await p.screenshot({ path: `${OUT}/${name}.png` }); await c.close(); };
 await shot('d-month', 1366, 768); await shot('d-week', 1366, 768, true, (p) => p.keyboard.press('w')); await shot('d-day', 1366, 768, false, (p) => p.keyboard.press('d')); await shot('d-dash', 1366, 1500, false, (p) => p.keyboard.press('g'));
-await shot('m-month', 390, 844, false, null, true); await shot('m-dash', 390, 1900, false, (p) => p.click('[data-tab=dash]'), true); await shot('m-edit', 390, 844, true, (p) => p.click('.fab'), true); await shot('m-week', 390, 844, false, (p) => p.click('[data-view=week]'), true); await shot('m-weekly', 390, 844, false, async (p) => { await p.click('[data-tab=dash]'); await p.click('[data-week]'); await p.waitForTimeout(600); }, true); await shot('m-detail', 390, 844, false, (p) => p.click('.side .cardmain'), true);
+await shot('m-month', 390, 844, false, null, true); await shot('m-dash', 390, 1900, false, (p) => p.click('[data-tab=dash]'), true); await shot('m-edit', 390, 844, true, (p) => p.click('.fab'), true); await shot('m-week', 390, 844, false, (p) => p.click('.seg [data-view=week]'), true); await shot('m-weekly', 390, 844, false, async (p) => { await p.click('[data-tab=dash]'); await p.click('[data-week]'); await p.waitForTimeout(600); }, true); await shot('m-detail', 390, 844, false, (p) => p.click('.side .cardmain'), true);
 await step('휴대폰 폭에서 도구 줄이 잘리지 않는다', async () => {
   for (const w of [320, 344, 360, 384, 412, 480, 700]) {
     const c = await b.newContext({ viewport: { width: w, height: 800 }, isMobile: true, hasTouch: true, timezoneId: 'Asia/Seoul', locale: 'ko-KR' }), p = await c.newPage(); await p.goto(URL0 + '?demo=1'); await p.waitForSelector('.chip');
     for (const v of ['month', 'week', 'day', 'list', 'dash']) {
-      await p.click(v === 'dash' ? '[data-tab=dash]' : `[data-view=${v}]`); await p.waitForTimeout(60);
+      await p.click(v === 'dash' ? '[data-tab=dash]' : `.seg [data-view=${v}]`); await p.waitForTimeout(60);
       const bad = await p.evaluate(() => { const bar = [...document.querySelectorAll('.bar')].find((x) => x.offsetParent), out = []; for (const x of bar.querySelectorAll('button')) { const r = x.getBoundingClientRect(), s = x.closest('.seg')?.getBoundingClientRect(); if (r.width && (r.left < 0 || r.right > innerWidth || r.width < 28 || x.scrollWidth > x.clientWidth + 1 || (s && (r.right > s.right + 1 || r.left < s.left - 1)))) out.push(x.textContent.trim()); } return out; });
       assert.deepEqual(bad, [], `${w}px ${v}`); if (v === 'month') assert.ok(await p.isVisible('[data-roll]'));
     }
-    if (w === 360) { await p.click('[data-tab=cal]'); await p.click('[data-view=month]'); await p.waitForTimeout(100); await p.screenshot({ path: OUT + '/m360-month.png' }); await p.click('[data-view=week]'); await p.waitForTimeout(100); await p.screenshot({ path: OUT + '/m360-week.png' }); }
+    if (w === 360) { await p.click('[data-tab=cal]'); await p.click('.seg [data-view=month]'); await p.waitForTimeout(100); await p.screenshot({ path: OUT + '/m360-month.png' }); await p.click('.seg [data-view=week]'); await p.waitForTimeout(100); await p.screenshot({ path: OUT + '/m360-week.png' }); }
     await c.close();
+  }
+});
+await step('휴대폰: 오늘 단추가 오늘 칸까지 데려간다', async () => {
+  for (const [w, h] of [[360, 740], [412, 860], [740, 340]]) {
+    const c = await b.newContext({ viewport: { width: w, height: h }, isMobile: true, hasTouch: true, timezoneId: 'Asia/Seoul', locale: 'ko-KR' }), p = await c.newPage(); await p.goto(URL0 + '?demo=1'); await p.waitForSelector('.chip');
+    const seen = () => p.evaluate(() => { const b = document.querySelector('#cal .body').getBoundingClientRect(), r = document.querySelector('.cell.today')?.getBoundingClientRect(); return !!r && r.top >= b.top - 1 && r.top + Math.min(r.height, 50) <= b.bottom + 1; });
+    const scroll = (y) => p.evaluate((y) => { document.querySelector('#cal .body').scrollTop = y; }, y), tall = () => p.evaluate(() => document.querySelector('.month .cell').offsetHeight);
+    assert.ok(await seen(), `${w} 처음`); const t0 = await tall();
+    for (const v of ['month', 'week']) {
+      await p.click(`.seg [data-view=${v}]`); await p.waitForTimeout(60); assert.ok(await seen(), `${w} ${v} 바꾼 직후`);
+      for (const y of [0, 9999]) { await scroll(y); await p.click('[data-go="0"]'); await p.waitForTimeout(60); assert.ok(await seen(), `${w} ${v} ${y}에서 오늘`); }
+      for (const n of ['-1', '1', '1']) { await p.click(`[data-go="${n}"]`); await scroll(9999); }
+      await p.click('[data-go="0"]'); await p.waitForTimeout(60); assert.ok(await seen(), `${w} ${v} 다른 달·주에서 오늘`);
+    }
+    await p.click('.seg [data-view=month]'); await p.waitForTimeout(60); assert.equal(await tall(), t0, '주간에 다녀와도 월간 칸 높이가 같다');
+    await scroll(120); const y = await p.evaluate(() => document.querySelector('#cal .body').scrollTop); await p.evaluate(async () => (await import('/js/calendar.js')).render()); assert.equal(await p.evaluate(() => document.querySelector('#cal .body').scrollTop), y, '동기화로 다시 그려도 보던 자리 유지');
+    await p.click('[data-go="0"]'); await p.waitForTimeout(60); await p.screenshot({ path: `${OUT}/today-${w}.png` }); await c.close();
   }
 });
 await step('서비스 워커와 오프라인 열기', async () => { await pg.evaluate(() => navigator.serviceWorker.ready); await pg.waitForTimeout(500); await pg.reload(); srv.closeAllConnections(); await new Promise((ok) => srv.close(ok)); await pg.reload(); await pg.waitForSelector('.chip,.kpi', { timeout: 8000 }); });
