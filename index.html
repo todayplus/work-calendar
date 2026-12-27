@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>업무캘린더</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="description" content="구글 캘린더와 양방향으로 맞춰지는 가벼운 업무 일정 캘린더와 대시보드">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#14161c" media="(prefers-color-scheme: dark)">
+<link rel="manifest" href="app.webmanifest">
+<link rel="icon" href="icons/icon-32.png" sizes="32x32">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="css/style.css">
+<script>try{const t=JSON.parse(localStorage.getItem('wc:pref')||'{}').theme;if(t)document.documentElement.dataset.theme=t}catch{}</script>
+<link rel="modulepreload" href="js/sync.js"><link rel="modulepreload" href="js/rules.js"><link rel="modulepreload" href="js/calendar.js">
+</head>
+<body>
+<header id="top">
+  <h1>업무캘린더</h1>
+  <nav id="tabs" aria-label="화면 전환">
+    <button type="button" data-tab="cal"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v14H4zM4 10h16M8 3v5M16 3v5"/></svg><span>캘린더</span></button>
+    <button type="button" data-act="new" class="fab" aria-label="새 일정"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+    <button type="button" data-tab="dash"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-8M21 20H3"/></svg><span>대시보드</span></button>
+  </nav>
+  <form id="quick" autocomplete="off"><input id="quickIn" aria-label="빠른 입력" placeholder="빠른 입력: 내일 초안 고객사_건명 ~1.13" enterkeyhint="go"><button class="primary" title="새 일정 (N)">새 일정</button></form>
+  <button type="button" class="iconbtn" data-act="search" title="검색 ( / )" aria-label="검색"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM16 16l5 5"/></svg></button>
+  <button type="button" id="pill" data-act="sync">연결 전</button>
+  <button type="button" class="iconbtn" data-act="settings" title="설정" aria-label="설정"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10M16 4.5v5M8 14.5v5"/></svg></button>
+</header>
+<div id="notice" role="status" hidden></div>
+<main id="cal" hidden></main>
+<main id="dash" hidden></main>
+<div id="toast" popover="manual" role="status" hidden></div>
+<noscript>이 앱은 자바스크립트가 필요합니다.</noscript>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
