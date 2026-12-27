@@ -4,7 +4,7 @@ import { TYPES } from './rules.js';
 import { today, add, addMonths, monthStart, monthEnd, weekStart, short, dday, diff, DOW, dow, memoDate } from './dates.js';
 import { $, $$, esc, icon, pref, savePref, toast } from './ui.js';
 import { tag, isOff } from './calendar.js';
-import { openDetail, openList } from './editor.js';
+import { openDetail, openList, openWeekly } from './editor.js';
 
 const RIGHTS = ['특허', '디자인', '상표'];
 const PERIODS = [['week', '주'], ['month', '월'], ['quarter', '분기'], ['year', '연']];
@@ -54,7 +54,7 @@ export function render() {
   const near = c.deadlines.filter((x) => diff(t, x.d) <= 45); board.near = ['45일 안 기한', near.map((x) => x.v)]; board.stale = [`${pref.stale}일 넘게 경과 없는 일`, c.stale];
   root.innerHTML = `<div class="dwrap">
   <div class="bar"><h2>${r.name} 업무 현황</h2><div class="nav"><button type="button" class="iconbtn" data-sh="-1" aria-label="이전 기간">${icon('left')}</button><button type="button" data-sh="0" ${shift ? '' : 'disabled'}>현재</button><button type="button" class="iconbtn" data-sh="1" aria-label="다음 기간">${icon('right')}</button></div>
-    <div class="seg" role="group" aria-label="기간">${PERIODS.map(([v, n]) => `<button type="button" data-pd="${v}" aria-pressed="${pref.period === v}">${n}</button>`).join('')}</div><button type="button" data-copy>${icon('copy')}요약 복사</button></div>
+    <div class="seg" role="group" aria-label="기간">${PERIODS.map(([v, n]) => `<button type="button" data-pd="${v}" aria-pressed="${pref.period === v}">${n}</button>`).join('')}</div><button type="button" data-week>${icon('doc')}주간업무보고서</button><button type="button" data-copy>${icon('copy')}요약 복사</button></div>
   <div class="kpis">${kpi('today', '오늘 남은 일', c.today)}${kpi('past', '밀린 일', c.past, true)}${kpi('soon', '14일 안 기한', c.soon, true)}${kpi('fin', `${r.name} 완료`, c.finished)}${kpi('filed', `${r.name} 출원`, c.filed)}${kpi('reg', `${r.name} 등록결정`, c.reg)}</div>
   <div class="dgrid">
     <section class="panel"><h3>다가오는 기한 <small>45일 안, 제목의 (~기한)과 [기일]</small></h3><ul class="dls">${near.slice(0, 9).map(({ v, d }) => `<li><button type="button" data-k="${esc(v.k)}"><b class="due${diff(t, d) <= 7 ? ' hot' : ''}">${dday(d, t)}</b><span class="dd">${short(d)}</span>${tag(v)}<span class="dn2">${v.client && v.client !== v.name ? `<strong>${esc(v.client)}</strong> ` : ''}${esc(v.name)}</span>${v.type !== '기일' && v.s > d ? '<em class="warn">일정이 기한보다 늦음</em>' : ''}</button></li>`).join('') || '<li class="empty">45일 안에 기한이 없습니다.</li>'}</ul>${near.length > 9 ? `<button type="button" class="wide" data-list="near">${near.length}건 모두 보기</button>` : ''}</section>
@@ -77,6 +77,7 @@ export function bind() {
     const b = e.target.closest('button'); if (!b) return; const x = b.dataset;
     if (x.k) openDetail(x.k); else if (x.list) openList(...board[x.list]);
     else if (x.sh) { shift = +x.sh ? shift + +x.sh : 0; render(); } else if (x.pd) { savePref({ period: x.pd }); shift = 0; render(); }
+    else if ('week' in x) openWeekly();
     else if ('copy' in x) navigator.clipboard.writeText(summary()).then(() => toast('요약을 복사했습니다. 보고서나 메일에 붙여 넣으세요.'), () => toast('이 화면에서는 복사할 수 없습니다.'));
   });
   root.addEventListener('change', (e) => { if (e.target.id === 'tt') { trendType = e.target.value; render(); } });

@@ -2,8 +2,8 @@
 import { S, canEdit, calOf } from './sync.js';
 import { TYPES } from './rules.js';
 import { DOW, today, add, addMonths, dow, weekStart, monthStart, monthEnd, ko, short, dday, diff, nowTime } from './dates.js';
-import { $, $$, esc, icon, pref, savePref } from './ui.js';
-import { openDetail, openEdit, openRoll, toggleDone, moveTo } from './editor.js';
+import { $, $$, esc, icon, pref, savePref, toast } from './ui.js';
+import { openDetail, openEdit, openRoll, toggleDone, moveTo, pickNotice } from './editor.js';
 
 export const st = { day: today(), byDay: new Map(), hol: new Map() };
 const VIEWS = [['month', '월'], ['week', '주'], ['day', '일'], ['list', '목록']];
@@ -113,6 +113,7 @@ export function render() {
   $('.bar', root).innerHTML = `<div class="nav"><button type="button" class="iconbtn" data-go="-1" aria-label="이전">${icon('left')}</button><button type="button" data-go="0">오늘</button><button type="button" class="iconbtn" data-go="1" aria-label="다음">${icon('right')}</button></div>
     <h2><label>${title()}<input type="date" value="${st.day}" aria-label="날짜로 이동"></label></h2>
     ${od ? `<button type="button" class="warnbtn" data-roll="past">밀린 일 ${od}</button>` : ''}
+    <button type="button" data-pdf title="의견제출통지서 PDF로 [OA검토]·[기일] 등록">${icon('doc')}<span>통지서 등록</span></button>
     <button type="button" data-filter class="${f ? 'on' : ''}">${icon('filter')}<span>거르기${f ? ' ' + f : ''}</span></button>
     <div class="seg" role="group" aria-label="보기">${VIEWS.map(([v, n]) => `<button type="button" data-view="${v}" aria-pressed="${pref.view === v}">${n}</button>`).join('')}</div>`;
   root.dataset.view = pref.view;
@@ -161,6 +162,7 @@ export function bind() {
     if (x.go !== undefined) return go(+x.go);
     if (x.view) { savePref({ view: x.view }); return render(); }
     if (x.roll) return openRoll(x.roll);
+    if ('pdf' in x) return S.set.work ? pickNotice() : toast('먼저 구글 캘린더를 연결해 주세요.');
     if ('filter' in x) return filterMenu(b);
     if (x.more) return select(x.more);
     if (x.hour) return openEdit({ s: st.day, t0: x.hour });

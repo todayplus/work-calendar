@@ -42,5 +42,6 @@ const ICONS = {
   left: 'M15 5l-7 7 7 7', right: 'M9 5l7 7-7 7', plus: 'M12 5v14M5 12h14', search: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM16 16l5 5',
   gear: 'M4 7h10M18 7h2M4 17h2M10 17h10M16 4.5v5M8 14.5v5', x: 'M6 6l12 12M18 6L6 18', check: 'M5 13l4.5 4.5L19 7.5', filter: 'M4 6h16M7 12h10M10 18h4',
   fwd: 'M4 6v12l8-6zM13 6v12l8-6z', copy: 'M9 9h10v11H9zM5 15V4h10', out: 'M14 4h6v6M20 4l-9 9M18 14v6H4V6h6', trash: 'M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13', edit: 'M4 20h4L19 9l-4-4L4 16z',
+  doc: 'M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6',
   cal: 'M4 6h16v14H4zM4 10h16M8 3v5M16 3v5', dash: 'M4 20V10M10 20V4M16 20v-8M21 20H3', sync: 'M5 12a7 7 0 0 1 12-5l2 2M19 4v5h-5M19 12a7 7 0 0 1-12 5l-2-2M5 20v-5h5',
 };

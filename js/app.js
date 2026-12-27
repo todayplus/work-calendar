@@ -6,7 +6,7 @@ import { today, plusMin, nowTime } from './dates.js';
 import { $, $$, toast, pref, savePref, ls, esc } from './ui.js';
 import * as cal from './calendar.js';
 import * as dash from './dashboard.js';
-import { openEdit, openSearch, openSettings, openSetup, openProblems, applyTheme, myTag } from './editor.js';
+import { openEdit, openSearch, openSettings, openSetup, openProblems, applyTheme, myTag, openNotices } from './editor.js';
 
 const DEMO = document.documentElement.dataset.demo === '1' || new URLSearchParams(location.search).has('demo');
 let tab = 'cal', raf = 0;
@@ -62,6 +62,16 @@ document.addEventListener('keydown', (e) => {
   if (e.code === 'KeyN') newEvent({ s: cal.st.day }); else if (e.key === '/') openSearch(); else if (e.code === 'KeyG') showTab(tab === 'cal' ? 'dash' : 'cal');
   else if (tab === 'cal' && views[e.code]) { savePref({ view: views[e.code] }); draw(); } else if (tab === 'cal' && e.code === 'KeyT') cal.go(0); else if (tab === 'cal' && e.key === 'ArrowLeft') cal.go(-1); else if (tab === 'cal' && e.key === 'ArrowRight') cal.go(1); else return;
   e.preventDefault();
+});
+
+// PDF를 화면 아무 데나 끌어다 놓으면 통지서로 읽는다.
+const hasFile = (e) => [...(e.dataTransfer?.types || [])].includes('Files');
+document.addEventListener('dragover', (e) => { if (hasFile(e)) { e.preventDefault(); document.body.classList.add('drop'); } });
+document.addEventListener('dragleave', (e) => { if (!e.relatedTarget) document.body.classList.remove('drop'); });
+document.addEventListener('drop', (e) => {
+  if (!hasFile(e)) return; e.preventDefault(); document.body.classList.remove('drop');
+  const f = [...e.dataTransfer.files].filter((x) => /\.pdf$/i.test(x.name)); if (!f.length) return toast('PDF 파일만 넣을 수 있습니다.');
+  if (!S.set.work) return toast('먼저 구글 캘린더를 연결해 주세요.'); if (!$('dialog[open]')) openNotices(f);
 });
 
 async function start() {

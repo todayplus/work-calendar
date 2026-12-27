@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http'; import { readFileSync, existsSync } from 'node:fs'; import path from 'node:path'; import { createRequire } from 'node:module';
 const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT || 'playwright');
 const ROOT = path.resolve(import.meta.dirname, '..'), OUT = process.env.OUT || '/tmp';
-const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
+const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
 const srv = http.createServer((q, r) => { let f = path.join(ROOT, decodeURIComponent(new URL(q.url, 'http://x').pathname)); if (f.endsWith('/')) f += 'index.html'; if (!f.startsWith(ROOT) || !existsSync(f)) { r.writeHead(404); return r.end(); } r.writeHead(200, { 'content-type': MIME[path.extname(f)] || 'text/plain' }); r.end(readFileSync(f)); }).listen(0);
 await new Promise((ok) => srv.once('listening', ok)); const URL0 = `http://localhost:${srv.address().port}/`;
 
@@ -64,6 +64,30 @@ await step('응답이 끊긴 등록을 다시 보내도 한 건만', async () =>
 await step('로그인 만료: 저장은 남고 누르면 이어짐', async () => { G.expire = true; await S(`(m)=>{m.update('${WORK}|bbbbb1',{color:'5'})}`); await pill('다시 연결 · 대기 1'); G.expire = false; await pg.click('#pill'); await pill('동기화됨'); await pg.waitForTimeout(300); assert.equal(G.ev.get('bbbbb1').colorId, '5'); });
 await step('동시에 고친 제목은 덮어쓰지 않고 묻기', async () => { G.ev.get('bbbbb1').summary = '[홍길동][검토]다른 기기에서 바꿈'; G.ev.get('bbbbb1').rev = ++G.rev; await S(`(m)=>{m.update('${WORK}|bbbbb1',{summary:'[홍길동][검토]내가 바꿈'})}`); await pill('확인 1건'); assert.equal(sum('bbbbb1'), '[홍길동][검토]다른 기기에서 바꿈'); await pg.click('#pill'); await pg.click('[data-x="0"]'); await pill('동기화됨'); await pg.waitForTimeout(300); assert.equal(await S(`(m)=>m.S.view.get('${WORK}|bbbbb1').name`), '다른 기기에서 바꿈'); });
 await step('삭제 → 실행취소, 삭제 → 전송', async () => { await openEv('bbbbb1'); await pg.click('[data-del]'); await pg.click('#toast button'); assert.ok(await S(`(m)=>m.S.view.has('${WORK}|bbbbb1')`)); await openEv('bbbbb1'); await pg.click('[data-del]'); await pg.waitForTimeout(8000); assert.equal(G.ev.get('bbbbb1').status, 'cancelled'); });
+const NOTICE = `<body style="font:15px 'Noto Sans CJK KR',sans-serif"><p>10-2026-0123456</p><p>발송번호: 9-5-2026-000000001</p><p>발송일자: ${plus(-2).replace(/-/g, '.')}.</p><p>제출기일: ${plus(58).replace(/-/g, '.')}.</p><h2>지 식 재 산 처</h2><h1>의견제출통지서</h1><p>출 원 인 성 명 주식회사 가온테크 (특허고객번호: 120000000000)</p><p>발 명 의 명 칭 시험용 급수 장치</p><p>출 원 번 호 10-2026-0123456</p><p>출 원 일 자 2026.08.31.</p><p>1. 이 출원에 대한 심사결과</p><p>[심사결과]</p><p>□ 심사 대상 청구항 : 제1-10항</p><p>□ 이 출원의 거절이유가 있는 부분과 관련 법조항</p><p>순번 거절이유가 있는 부분 관련 법조항</p><p>1 청구항 제1항, 제3-5항 특허법 제29조제2항</p><p>[구체적인 거절이유]</p><p>건설기술심사과 심사관 김하늘</p><p>지식재산처 건설기술심사과 ☎042-481-0000(대표번호)</p>`;
+await step('통지서 PDF → [OA검토]·[기일] 두 건', async () => {
+  put({ id: 'ccccc1', summary: '[完][홍길동][출원]SP26-901_가온테크(김하늘 대표)_시험용 급수 장치', description: '<p>26.8.31(월) 출원완료</p><p>10-2026-0123456</p>', ...all(plus(-40)) });
+  await pg.click('#pill'); await pg.waitForTimeout(500);
+  const tmp = await ctx.newPage(); await tmp.setContent(NOTICE); const buffer = await tmp.pdf(); await tmp.close();
+  const [fc] = await Promise.all([pg.waitForEvent('filechooser'), pg.click('[data-pdf]')]); await fc.setFiles({ name: '통지서.pdf', mimeType: 'application/pdf', buffer });
+  await pg.waitForSelector('text=의견제출통지서 등록', { timeout: 15000 }); await pg.waitForTimeout(200); await pg.screenshot({ path: OUT + '/notice.png' });
+  assert.equal(await pg.textContent('[data-o=기일]'), '[홍길동][기일][부분]SP26-901_가온테크(김하늘 대표)_시험용 급수 장치'); await pg.click('#nGo'); await pill('동기화됨'); await pg.waitForTimeout(900);
+  const mk = [...G.ev.values()].filter((e) => /\[(기일|OA검토)\]\[부분\]SP26-901/.test(e.summary)); assert.equal(mk.length, 2);
+  const due = mk.find((e) => e.summary.includes('기일')); assert.equal(due.start.date, plus(58)); assert.equal(due.colorId, '11'); assert.match(due.description, /10-2026-0123456<\/p><p>2026\.08\.31 출원<\/p><p>부분<\/p><p>29\.2<\/p><p>건설기술심사과 김하늘 심사관\(042-481-0000\)<\/p><p>제출기일 : /);
+});
+await step('같은 통지서를 다시 넣으면 중복 등록을 막는다', async () => {
+  const tmp = await ctx.newPage(); await tmp.setContent(NOTICE); const buffer = await tmp.pdf(); await tmp.close();
+  const [fc] = await Promise.all([pg.waitForEvent('filechooser'), pg.click('[data-pdf]')]); await fc.setFiles({ name: '통지서.pdf', mimeType: 'application/pdf', buffer });
+  await pg.waitForSelector('text=이미 열린 [기일]'); assert.equal(await pg.isDisabled('#nGo'), true); await pg.click('dialog [data-close]');
+});
+await step('주간업무보고서: 미리보기·고치기·줄 빼기·저장·맞추기', async () => {
+  await pg.click('[data-tab=dash]'); await pg.click('[data-week]'); const f = pg.frameLocator('#wF'); await f.locator('.doc-title').waitFor(); await pg.waitForTimeout(300);
+  const rows = await f.locator('tbody tr').count(); assert.ok(rows > 2); await f.locator('td[data-f=etc]').first().fill('고친 비고'); await f.locator('td.x button').last().click(); await pg.waitForTimeout(300); assert.equal(await f.locator('tbody tr').count(), rows - 1);
+  const [dl] = await Promise.all([pg.waitForEvent('download'), pg.click('[data-save]')]); assert.match(dl.suggestedFilename(), /^\d{6} 주간업무보고서\.html$/); const html = readFileSync(await dl.path(), 'utf8'); assert.ok(html.includes('고친 비고') && !html.includes('data-r=') && html.includes('이번주 계획/현황'));
+  const prev = process.env.PREV ? readFileSync(process.env.PREV, 'utf8') : html.replace('</tbody></table></div>', '<tr><td class="cat" rowspan="1">초안작성예정</td><td></td><td>옛고객</td><td>캘린더에 없는 아이템</td><td></td><td></td><td></td><td></td></tr></tbody></table></div>');
+  const [fc] = await Promise.all([pg.waitForEvent('filechooser'), pg.click('[data-prev]')]); await fc.setFiles({ name: 'p.html', mimeType: 'text/html', buffer: Buffer.from(prev) }); await f.locator('tr.old').first().waitFor(); await pg.waitForTimeout(300); console.log('  ', await pg.textContent('#wC li')); await pg.screenshot({ path: OUT + '/weekly.png' });
+  await pg.click('.wide-dlg [data-close]'); await pg.click('[data-tab=cal]');
+});
 await step('검색(메모 포함)', async () => { await pg.keyboard.press('/'); await pg.fill('#q', '첨부 급수'); await pg.waitForSelector('#qr .card'); await pg.keyboard.press('Escape'); });
 if (process.argv[2]) {
   await step('실제 자료 숫자 대조', async () => {
@@ -78,7 +102,7 @@ await pg.keyboard.press('g'); await pg.waitForTimeout(300); await pg.screenshot(
 // 화면 그림(예시 자료)
 const shot = async (name, w, h, dark, setup, mobile) => { const c = await b.newContext({ viewport: { width: w, height: h }, colorScheme: dark ? 'dark' : 'light', deviceScaleFactor: mobile ? 2 : 1, hasTouch: !!mobile, isMobile: !!mobile, timezoneId: 'Asia/Seoul', locale: 'ko-KR' }); const p = await c.newPage(); p.on('pageerror', (e) => errs.push(name + ' ' + e.stack)); await p.goto(URL0 + '?demo=1'); await p.waitForSelector('.chip'); await setup?.(p); await p.waitForTimeout(250); const over = await p.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1); if (over) errs.push(name + ' 가로 넘침'); await p.screenshot({ path: `${OUT}/${name}.png` }); await c.close(); };
 await shot('d-month', 1366, 768); await shot('d-week', 1366, 768, true, (p) => p.keyboard.press('w')); await shot('d-day', 1366, 768, false, (p) => p.keyboard.press('d')); await shot('d-dash', 1366, 1500, false, (p) => p.keyboard.press('g'));
-await shot('m-month', 390, 844, false, null, true); await shot('m-dash', 390, 1900, false, (p) => p.click('[data-tab=dash]'), true); await shot('m-edit', 390, 844, true, (p) => p.click('.fab'), true); await shot('m-week', 390, 844, false, (p) => p.click('[data-view=week]'), true); await shot('m-detail', 390, 844, false, (p) => p.click('.side .cardmain'), true);
+await shot('m-month', 390, 844, false, null, true); await shot('m-dash', 390, 1900, false, (p) => p.click('[data-tab=dash]'), true); await shot('m-edit', 390, 844, true, (p) => p.click('.fab'), true); await shot('m-week', 390, 844, false, (p) => p.click('[data-view=week]'), true); await shot('m-weekly', 390, 844, false, async (p) => { await p.click('[data-tab=dash]'); await p.click('[data-week]'); await p.waitForTimeout(600); }, true); await shot('m-detail', 390, 844, false, (p) => p.click('.side .cardmain'), true);
 await step('서비스 워커와 오프라인 열기', async () => { await pg.evaluate(() => navigator.serviceWorker.ready); await pg.waitForTimeout(500); await pg.reload(); srv.closeAllConnections(); await new Promise((ok) => srv.close(ok)); await pg.reload(); await pg.waitForSelector('.chip,.kpi', { timeout: 8000 }); });
 console.log(errs.length ? '오류:\n' + errs.join('\n') : '화면 오류 없음'); if (errs.length) process.exitCode = 1;
 console.log(`e2e: ${n}개 통과`); await b.close(); process.exit();

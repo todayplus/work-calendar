@@ -100,7 +100,7 @@ export function openEdit(init = {}) {
     if (untouched()) return R.parseTitle(old.summary).prefix + f.body.trim();
     return R.composeTitle({ ...f, staff });
   };
-  const d = dialog(`<form method="dialog"><header><h2>${old ? '일정 고치기' : '새 일정'}</h2><button type="button" class="iconbtn" data-close aria-label="닫기">${icon('x')}</button></header>
+  const d = dialog(`<form method="dialog"><header><h2>${old ? '일정 고치기' : '새 일정'}</h2>${old ? '' : '<button type="button" class="textbtn" id="ePdf">통지서 PDF로 등록</button>'}<button type="button" class="iconbtn" data-close aria-label="닫기">${icon('x')}</button></header>
   <div class="scroll">
     ${init.note ? `<p class="note">${esc(init.note)}</p>` : ''}
     <div class="only-work"><h3>유형</h3><div class="chips" id="eType">${['', ...R.TYPE_TAGS].map((t) => `<button type="button" data-t="${t}">${t || '미팅·통화'}</button>`).join('')}</div>
@@ -164,6 +164,7 @@ export function openEdit(init = {}) {
     if (x.t !== undefined) { f.typeTag = x.t; if (!x.t) f.tags = []; if (x.t === '등록') f.status = 'reg'; else if (f.status === 'reg') f.status = 'open'; d.dataset.dirty = 1; paint(); }
     else if (x.g) { f.tags = f.tags.includes(x.g) ? f.tags.filter((t) => t !== x.g) : [...f.tags, x.g]; d.dataset.dirty = 1; paint(); }
     else if (x.hit) { const v = hits[+x.hit]; f.body = v.body; g('eBody').value = v.body; for (const t of v.tags) if (['디자인', '상표', '공동'].includes(t) && !f.tags.includes(t)) f.tags.push(t); if (!f.memo.trim()) { f.memo = S.memos.get(v.k) || ''; g('eMemo').value = f.memo; } g('eDue').value = R.dueOf(f.body, base); hits = []; sug.hidden = true; paint(); }
+    else if (b.id === 'ePdf') { d.close(); pickNotice(); }
     else if (b.id === 'eHead') { const h = R.MEMO_HEAD[f.tags.includes('디자인') ? '디자인기일' : '기일']; f.memo = h + (f.memo.trim() ? '\n\n' + f.memo : ''); g('eMemo').value = f.memo; g('eMemo').focus(); }
     else if (b.id === 'eToday') { f.memo = R.appendText(f.memo, [R.logLine(today(), '')]) + ' '; const m = g('eMemo'); m.value = f.memo; m.focus(); m.setSelectionRange(f.memo.length, f.memo.length); }
   });
@@ -190,6 +191,12 @@ export function openEdit(init = {}) {
   });
   paint(); g('eBody').focus();
 }
+
+// 무거운 기능은 쓸 때만 불러온다.
+const docs = (f, ...a) => import('./docs.js').then((m) => m[f](...a)).catch((e) => toast(navigator.onLine === false ? '이 기능은 처음 한 번 인터넷 연결이 필요합니다.' : `열지 못했습니다: ${e.message}`));
+export function pickNotice() { const i = Object.assign(document.createElement('input'), { type: 'file', accept: 'application/pdf,.pdf', multiple: true }); i.onchange = () => openNotices([...i.files]); i.click(); }
+export const openNotices = (files) => docs('notices', files);
+export const openWeekly = () => docs('weekly');
 
 // ---------- 미완료 넘기기 ----------
 export function openRoll(from) {

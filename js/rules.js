@@ -220,12 +220,14 @@ export function appendMemo(html, lines) {
 export const appendText = (text, lines) => (text.trim() ? text.replace(/\s+$/, '') + '\n\n' : '') + lines.join('\n');
 
 const LOG = /^(?:20)?(\d{2})\.\s?(\d{1,2})\.\s?(\d{1,2})(?=[\s_(.]|$)/;
+// 요일 없이 앞 날짜로 되돌아가는 줄은 붙여 넣은 메일 본문의 문장이다(예: '25.12.22 임시출원했던 …').
+export const DAY = /^[\d.\s]+\([일월화수목금토]\)/;
 export function memoInfo(text) {
   let ml = null, app = '';
   for (const raw of String(text || '').split('\n')) {
     const line = raw.trim(); if (!line) continue;
     const m = line.match(LOG);
-    if (m) { const d = make('20' + m[1], m[2], m[3]); if (valid(d)) ml = { d, line: line.slice(0, 90) }; }
+    if (m) { const d = make('20' + m[1], m[2], m[3]); if (valid(d) && !(ml && d < ml.d && !DAY.test(line))) ml = { d, line: line.slice(0, 90) }; }
     if (!app) { const a = line.match(/\b(?:10|20|30|40)-20\d{2}-\d{7}\b/); if (a) app = a[0]; }
   }
   return { ml, app };
