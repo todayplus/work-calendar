@@ -1,7 +1,8 @@
 // 캘린더 탭: 월·주·일·목록
-import { S, canEdit, canTick, calOf } from './sync.js';
+import { S, canEdit, canTick, calOf, isFar, needFar, reach } from './sync.js';
+import * as auth from './auth.js';
 import { TYPES } from './rules.js';
-import { DOW, today, add, addMonths, dow, weekStart, monthStart, monthEnd, ko, short, dday, diff, nowTime } from './dates.js';
+import { DOW, today, add, addMonths, dow, weekStart, monthStart, monthEnd, ko, short, dday, diff, nowTime, memoDate } from './dates.js';
 import { $, $$, esc, icon, pref, savePref, toast } from './ui.js';
 import { openDetail, openEdit, openRoll, toggleDone, moveTo, pickNotice } from './editor.js';
 
@@ -38,7 +39,7 @@ const chip = (v) => `<div class="chip${v.closed ? ' done' : ''}" data-k="${esc(v
 
 export function card(v, { date = false } = {}) {
   const late = !v.closed && v.type !== '기일' && v.due && v.due < v.s;
-  const meta = [date ? short(v.s) : '', v.t0 ? `${v.t0}~${v.t1}` : '', v.code, v.tags.filter((t) => t !== v.right).join(' · '), v.loc].filter(Boolean).map(esc).join('<i>·</i>');
+  const meta = [date ? (date === 'y' ? memoDate(v.s) : short(v.s)) : '', v.t0 ? `${v.t0}~${v.t1}` : '', v.code, v.tags.filter((t) => t !== v.right).join(' · '), v.loc].filter(Boolean).map(esc).join('<i>·</i>');
   return `<article class="card${v.closed ? ' done' : ''}" data-k="${esc(v.k)}">
     ${tick(v) || '<span class="tick off"></span>'}
     <button type="button" class="cardmain" data-k="${esc(v.k)}">
@@ -50,7 +51,7 @@ export function card(v, { date = false } = {}) {
     </button></article>`;
 }
 export const rolls = (list) => list.filter((v) => own(v) && v.work && !v.closed && v.type !== '기일');
-export const overdue = () => rolls([...S.view.values()].filter((v) => v.e < today()));
+export const overdue = () => rolls([...S.view.values()].filter((v) => v.e < today() && !isFar(v)));
 
 function dayPanel(d) {
   const a = onDay(d), left = a.filter((v) => !v.closed).length, r = rolls(a).length;
@@ -118,6 +119,15 @@ function reveal() {
   if (r.bottom > b.bottom) box.scrollTop = pref.view === 'week' ? r.top - b.top : r.top - b.top - Math.max(0, (b.height - r.height) / 2);
 }
 
+// 작년 이전(또는 내후년 이후)을 열면 그때 구글에서 받는다.
+let farMsg = 0;
+function loadFar() {
+  const [a, b] = pref.view === 'month' ? [add(monthStart(st.day), -7), add(monthEnd(st.day), 7)] : [add(st.day, -7), add(st.day, pref.view === 'list' ? listTo : 7)];
+  if (!needFar(a, b)) return; const once = (m) => { if (Date.now() - farMsg > 8000) { farMsg = Date.now(); toast(m); } };
+  const m = !auth.token() ? '이 기간의 일정을 보려면 구글에 다시 연결해 주세요.' : navigator.onLine === false ? '이 기간의 일정은 인터넷에 연결되어야 보입니다.' : ''; if (m) return once(m);
+  once('예전 일정을 구글에서 불러오는 중입니다.'); reach(a, b).catch((e) => { farMsg = 0; once(`예전 일정을 불러오지 못했습니다: ${e.message}`); });
+}
+
 export function render() {
   const root = $('#cal'); if (root.hidden) return;
   if (aim && held.size) { held.clear(); index(); }
@@ -133,7 +143,7 @@ export function render() {
   const stage = $('.stage', root), body = $('.body', root), y = stage.scrollTop, by = body.scrollTop;
   const side = $('.side', root); side.hidden = pref.view === 'day' || pref.view === 'list';
   if (!side.hidden) side.innerHTML = dayPanel(st.day);
-  ({ month, week, day, list })[pref.view](stage); stage.scrollTop = y; body.scrollTop = by; if (aim) { aim = false; reveal(); }
+  ({ month, week, day, list })[pref.view](stage); stage.scrollTop = y; body.scrollTop = by; if (aim) { aim = false; reveal(); loadFar(); } else if (needFar(st.day, st.day) && auth.token()) loadFar();
 }
 export function go(n) {
   st.day = !n ? today() : pref.view === 'month' ? (() => { const d = addMonths(st.day, n); return d.slice(0, 7) === today().slice(0, 7) ? today() : monthStart(d); })() : add(st.day, n * (pref.view === 'week' ? 7 : pref.view === 'list' ? 30 : 1));

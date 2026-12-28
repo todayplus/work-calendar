@@ -1,5 +1,5 @@
 // 의견제출통지서 등록 창과 주간업무보고서 창(쓸 때만 불러온다)
-import { S, create, remove } from './sync.js';
+import { S, create, remove, isFar } from './sync.js';
 import * as R from './rules.js';
 import * as O from './oa.js';
 import * as W from './weekly.js';
@@ -65,7 +65,7 @@ async function one(file) {
 
 // ---------- 주간업무보고서 ----------
 export function weekly() {
-  const views = [...S.view.values()].filter((v) => v.cal === S.set.work); if (!views.length) return toast('먼저 구글 캘린더를 연결해 주세요.');
+  const views = [...S.view.values()].filter((v) => v.cal === S.set.work && !isFar(v)); if (!views.length) return toast('먼저 구글 캘린더를 연결해 주세요.');
   let mon = W.baseMonday(today()), r, prev = null, note = '', frame, touched = false;
   const d = dialog(`<header><h2>주간업무보고서</h2><button type="button" class="iconbtn" data-close aria-label="닫기">${icon('x')}</button></header>
     <div class="bar"><div class="nav"><button type="button" class="iconbtn" data-w="-7" aria-label="이전 주">${icon('left')}</button><b id="wB"></b><button type="button" class="iconbtn" data-w="7" aria-label="다음 주">${icon('right')}</button></div><button type="button" data-prev>지난 보고서와 맞추기</button><span class="grow"></span><button type="button" data-share hidden>공유</button><button type="button" data-print>인쇄·PDF</button><button type="button" class="primary" data-save>HTML 저장</button></div>

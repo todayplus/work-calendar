@@ -28,10 +28,17 @@ export const canTick = (cal) => {
 export const pendingOps = () => S.ops.filter((o) => !o.err);
 export const failedOps = () => S.ops.filter((o) => o.err);
 
+// 늘 받아 두는 기간: 작년 1월 1일 ~ 내년 12월 31일. 그 밖은 '먼 일정'으로, 검색하거나 그 달을 열 때만 구글에서 받아 메모리에 둔다.
+export const winFrom = () => `${+today().slice(0, 4) - 1}-01-01`;
+export const winTo = () => `${+today().slice(0, 4) + 1}-12-31`;
+export const isFar = (l) => l.e < winFrom() || l.s > winTo();
+const far = {}; // 캘린더별 { a: 여기부터, b: 여기까지 받음, at: 받은 때 }
+
 // ---------- 불러오기 ----------
 export async function load() {
   if (S.demo) return;
   const [ev, memos, ops, kv] = await Promise.all(['events', 'memos', 'ops', 'kv'].map(store.all));
+  for (const [k, l] of S.lite) if (isFar(l) && !ev.has(k) && far[l.cal]) { ev.set(k, l); memos.set(k, S.memos.get(k) || ''); } // 불러온 예전 일정은 기기에 저장하지 않으므로 이어 둔다
   S.memos = memos; S.lite = ev;
   S.ops = [...ops.values()].sort((a, b) => (a.n - b.n));
   S.cals = kv.get('cals') || []; S.tokens = kv.get('tokens') || {}; S.last = kv.get('last') || 0;
@@ -156,7 +163,7 @@ export async function fetchCalendars() {
 }
 
 // 받은 일정 묶음을 저장. 아직 보내지 않은 내 수정은 그 위에 다시 얹는다.
-async function ingest(cal, items, { full = false, token, win } = {}) {
+async function ingest(cal, items, { full = false, token, win, mem = null } = {}) { // mem: [부터, 까지) 먼 일정을 메모리에만
   const put = [], mput = [], del = [];
   const seen = new Set();
   for (const g of items) {
@@ -169,17 +176,53 @@ async function ingest(cal, items, { full = false, token, win } = {}) {
       if (o.type === 'set') { Object.assign(lite, o.set); if (o.memo) memo = o.memo.append ? appendText(memo, o.memo.append) : o.memo.text; }
     }
     if (gone) continue;
+    if (token && isFar(lite)) { if (far[cal]) putLocal(lite, memo); else { S.lite.delete(k); S.view.delete(k); S.memos.delete(k); } del.push(k); continue; } // 먼 일정은 기기에 쌓지 않는다
     putLocal(lite, memo); put.push([k, lite]); mput.push([k, memo]);
   }
-  if (full) for (const [k, l] of S.lite) if (l.cal === cal && !seen.has(k) && !S.ops.some((o) => o.k === k)) { S.lite.delete(k); S.view.delete(k); S.memos.delete(k); del.push(k); }
+  if (mem) for (const [k, l] of S.lite) if (l.cal === cal && isFar(l) && l.s >= mem[0] && l.e < mem[1] && !seen.has(k) && !S.ops.some((o) => o.k === k)) { S.lite.delete(k); S.view.delete(k); S.memos.delete(k); }
+  if (mem) return items.length;
+  if (full) for (const [k, l] of S.lite) if (l.cal === cal && !(isFar(l) && far[cal]) && !seen.has(k) && !S.ops.some((o) => o.k === k)) { S.lite.delete(k); S.view.delete(k); S.memos.delete(k); del.push(k); }
   if (token) S.tokens[cal] = { token, win };
   await store.write({ events: { put, del }, memos: { put: mput, del }, kv: { put: [['tokens', S.tokens]] } });
   return items.length;
 }
 const win = () => { const y = +today().slice(0, 4); return `${y - 1}-${y + 1}`; };
+async function pagesOf(cal, params, onPage) {
+  const items = []; let r, pageToken;
+  do { r = await api(ev(cal), { params: { ...params, pageToken, maxResults: 2500, singleEvents: true, timeZone: TZ, fields: FIELDS } }); items.push(...(r.items || [])); onPage?.(r.items?.length || 0); pageToken = r.nextPageToken; } while (pageToken);
+  return { items, token: r.nextSyncToken };
+}
+const T0 = (d) => `${d}T00:00:00+09:00`, FIRST = '0000-01-01';
+const farCals = () => [...new Set([S.set.work, ...S.set.show])].filter((c) => c && !calOf(c)?.holiday);
+const gaps = (cal, from, to) => {
+  const f = far[cal] && Date.now() - far[cal].at < 6 * 3600e3 ? far[cal] : null, a = f?.a || winFrom(), b = f?.b || winTo(), l = [];
+  if (from < a) l.push([from, a]); if (to > b) l.push([add(b, 1), add(to, 1)]);
+  return l;
+};
+/** from('' = 처음부터) ~ to 사이에 아직 안 받은 먼 일정이 있는지 */
+export const needFar = (from, to = '') => !S.demo && !!S.set.work && farCals().some((c) => gaps(c, from || FIRST, to).length);
+let farRun = Promise.resolve();
+/** 먼 일정을 받아 온다. 받지 못한 캘린더 이름을 돌려주고, 연결 문제면 오류를 던진다. */
+export function reach(from, to = '', onCount) {
+  const job = async () => {
+    let n = 0, got = false; const lost = [];
+    await Promise.all(farCals().map(async (cal) => {
+      for (const [a, b] of gaps(cal, from || FIRST, to)) {
+        let r; try { r = await pagesOf(cal, { timeMin: a === FIRST ? undefined : T0(a), timeMax: T0(b) }, (c) => onCount?.(n += c)); }
+        catch (e) { if (cal === S.set.work || [0, 401].includes(e.status)) throw e; lost.push(calOf(cal)?.name || cal); return; }
+        if (!farCals().includes(cal)) return;
+        await ingest(cal, r.items, { mem: [a, b] }); got = true;
+        const f = far[cal] && Date.now() - far[cal].at < 6 * 3600e3 ? far[cal] : { a: winFrom(), b: winTo(), at: Date.now() };
+        if (a < winFrom()) f.a = a; else f.b = add(b, -1); far[cal] = f;
+      }
+    })).finally(() => got && emit());
+    return lost;
+  };
+  const p = farRun.then(job); farRun = p.catch(() => {}); return p;
+}
 async function pull(cal) {
   const w = win(); const st = S.tokens[cal];
-  const pages = async (params) => { const items = []; let r, pageToken; do { r = await api(ev(cal), { params: { ...params, pageToken, maxResults: 2500, singleEvents: true, timeZone: TZ, fields: FIELDS } }); items.push(...(r.items || [])); pageToken = r.nextPageToken; } while (pageToken); return { items, token: r.nextSyncToken }; };
+  const pages = (params) => pagesOf(cal, params);
   if (st?.token && st.win === w) {
     try { const r = await pages({ syncToken: st.token }); await ingest(cal, r.items, { token: r.token, win: w }); return r.items.length; }
     catch (e) { if (e.status !== 410) throw e; }
@@ -244,6 +287,7 @@ async function flush() {
 export async function resolveOp(o, how) { // 'force' 내 내용으로, 'drop' 버리기
   if (how === 'force') { delete o.err; o.force = true; await store.write({ ops: { put: [[o.op, o]] } }); return sync(); }
   S.ops = S.ops.filter((x) => x.op !== o.op); await store.write({ ops: { del: [o.op] } });
+  if (S.lite.has(o.k) && isFar(S.lite.get(o.k))) await api(ev(o.cal, o.id)).then((g) => ingest(o.cal, [g])).catch(() => {});
   delete S.tokens[o.cal]; // 전체를 다시 받아 구글 쪽 내용으로 되돌린다
   if (o.type === 'new') { S.lite.delete(o.k); S.view.delete(o.k); S.memos.delete(o.k); await store.write({ events: { del: [o.k] }, memos: { del: [o.k] } }); }
   emit(); return sync();
@@ -279,6 +323,7 @@ const apiMsg = (e) => (/accessNotConfigured|SERVICE_DISABLED/i.test(e.reason + e
   ? 'Google Cloud 콘솔에서 Google Calendar API를 사용 설정해 주세요' : e.status === 403 ? '이 캘린더를 읽을 권한이 없습니다' : e.message);
 export async function connect() { await auth.login(); try { await fetchCalendars(); S.error = ''; } catch (e) { S.error = apiMsg(e); emit('status'); throw new Error(S.error); } }
 export async function resetLocal({ keepSettings = true } = {}) {
+  for (const c of Object.keys(far)) delete far[c];
   S.lite.clear(); S.view.clear(); S.memos.clear(); S.tokens = {}; if (!keepSettings) { S.ops = []; S.cals = []; S.set = { work: '', show: [], alias: '', staff: '' }; S.last = 0; }
   await store.write({ events: { clear: true }, memos: { clear: true }, ...(keepSettings ? { kv: { put: [['tokens', {}]] } } : { ops: { clear: true }, kv: { clear: true } }) });
   emit(); chan?.postMessage(1);
@@ -287,6 +332,7 @@ export async function changeCalendars(set) {
   const keep = new Set([set.work, ...set.show]); const del = [];
   for (const [k, l] of S.lite) if (!keep.has(l.cal)) { S.lite.delete(k); S.memos.delete(k); del.push(k); }
   for (const c of Object.keys(S.tokens)) if (!keep.has(c)) delete S.tokens[c];
+  for (const c of Object.keys(far)) if (!keep.has(c)) delete far[c];
   await store.write({ events: { del }, memos: { del }, kv: { put: [['tokens', S.tokens]] } });
   await saveSettings(set); return sync();
 }

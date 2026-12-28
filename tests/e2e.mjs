@@ -11,6 +11,7 @@ await new Promise((ok) => srv.once('listening', ok)); const URL0 = `http://local
 const T = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10), plus = (n) => new Date(Date.parse(T) + n * 864e5).toISOString().slice(0, 10);
 const G = { rev: 1, log: [], ev: new Map(), expire: false, down: false };
 const WORK = 'work@x', HOL = 'ko#holiday@x';
+G.lists = []; const inSpan = (e, u) => { const ms = (x) => Date.parse(x.dateTime || x.date + 'T00:00:00+09:00'), a = u.searchParams.get('timeMin'), b = u.searchParams.get('timeMax'); return (!a || ms(e.end) > Date.parse(a)) && (!b || ms(e.start) < Date.parse(b)); };
 const put = (g) => { G.ev.set(g.id, { status: 'confirmed', cal: WORK, htmlLink: 'https://calendar.google.com/x', reminders: { useDefault: false }, ...g, rev: ++G.rev }); };
 const VM = '<style type="text/css">\np { margin: 0 } </style><p class="Normal ">26.12.2(수) 메일접수</p><p class="Normal ">&nbsp;</p><p class="Normal "><a href="https://a.b/c">첨부</a></p>';
 const all = (d) => ({ start: { date: d }, end: { date: new Date(Date.parse(d) + 864e5).toISOString().slice(0, 10) } });
@@ -31,7 +32,7 @@ await ctx.route('https://www.googleapis.com/calendar/v3/**', async (r) => {
   if (p[0] === 'users') return J(200, { items: [{ id: 'me@x', summary: 'me@x', primary: true, accessRole: 'owner' }, { id: WORK, summary: '홍길동_일정', accessRole: 'owner', backgroundColor: '#24c' }, { id: 'peer@x', summary: '김동료_일정', accessRole: 'owner' }, { id: HOL, summary: '대한민국의 휴일', accessRole: 'reader' }] });
   const out = ({ rev, cal, ...g }) => g;
   if (q.method() === 'GET' && !p[3]) {
-    const since = u.searchParams.get('syncToken'), l = [...G.ev.values()].filter((e) => e.cal === p[1] && (since ? e.rev > +since : e.status !== 'cancelled')), at = +(u.searchParams.get('pageToken') || 0), page = l.slice(at, at + 100);
+    const since = u.searchParams.get('syncToken'), l = [...G.ev.values()].filter((e) => e.cal === p[1] && (since ? e.rev > +since : e.status !== 'cancelled' && inSpan(e, u))), _g = G.lists.push([p[1], u.searchParams.get('timeMin'), u.searchParams.get('timeMax')]), at = +(u.searchParams.get('pageToken') || 0), page = l.slice(at, at + 100);
     if (since) assert.ok(!u.searchParams.get('timeMin'), 'syncToken과 timeMin을 함께 보내면 안 된다');
     return J(200, { items: page.map(out), ...(at + 100 < l.length ? { nextPageToken: String(at + 100) } : { nextSyncToken: String(G.rev) }) });
   }
@@ -137,6 +138,29 @@ await pg.keyboard.press('g'); await pg.waitForTimeout(300); await pg.screenshot(
 const shot = async (name, w, h, dark, setup, mobile) => { const c = await b.newContext({ viewport: { width: w, height: h }, colorScheme: dark ? 'dark' : 'light', deviceScaleFactor: mobile ? 2 : 1, hasTouch: !!mobile, isMobile: !!mobile, timezoneId: 'Asia/Seoul', locale: 'ko-KR' }); const p = await c.newPage(); p.on('pageerror', (e) => errs.push(name + ' ' + e.stack)); await p.goto(URL0 + '?demo=1'); await p.waitForSelector('.chip'); await setup?.(p); await p.waitForTimeout(250); const over = await p.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1); if (over) errs.push(name + ' 가로 넘침'); await p.screenshot({ path: `${OUT}/${name}.png` }); await c.close(); };
 await shot('d-month', 1366, 768); await shot('d-week', 1366, 768, true, (p) => p.keyboard.press('w')); await shot('d-day', 1366, 768, false, (p) => p.keyboard.press('d')); await shot('d-dash', 1366, 1500, false, (p) => p.keyboard.press('g'));
 await shot('m-month', 390, 844, false, null, true); await shot('m-dash', 390, 1900, false, (p) => p.click('[data-tab=dash]'), true); await shot('m-edit', 390, 844, true, (p) => p.click('.fab'), true); await shot('m-week', 390, 844, false, (p) => p.click('.seg [data-view=week]'), true); await shot('m-weekly', 390, 844, false, async (p) => { await p.click('[data-tab=dash]'); await p.click('[data-week]'); await p.waitForTimeout(600); }, true); await shot('m-detail', 390, 844, false, (p) => p.click('.side .cardmain'), true);
+await step('검색 기간: 예전 일정을 구글에서 불러와 찾는다', async () => {
+  const Y = +T.slice(0, 4), old = (n, md = '03-05') => `${Y - n}-${md}`;
+  put({ id: 'e2', summary: `[完][홍길동][출원]SP24-777_라온_접이식 급수관 구조`, ...all(old(2)) }); put({ id: 'e3', summary: '[홍길동][초안]누리바이오_예전 센서', description: '<p>접이식 급수관 참고</p>', ...all(old(3)) }); put({ id: 'e7', summary: '[完][홍길동][검토]접이식 급수관 최초 상담', ...all(old(7)) }); put({ id: 'e4', cal: 'me@x', summary: '접이식 개인 메모', ...all(old(4)) });
+  for (let i = 0; i < 1500; i++) put({ id: 'f' + i.toString(32), summary: `[完][홍길동][초안]라온_묶음 ${i}`, description: '<p>본문</p>'.repeat(20), ...all(old(5 + (i % 3), '06-01')) });
+  const rows = () => pg.locator('#qr .card').count(), od0 = await pg.locator('[data-roll]').allTextContents(), size0 = await S('(m)=>m.S.view.size');
+  const stat = () => pg.evaluate(async () => JSON.stringify([(await import('/js/dashboard.js')).work().length, (await import('/js/calendar.js')).overdue().length])), s0 = await stat();
+  await pg.keyboard.press('/'); G.lists = []; await pg.fill('#q', '급수관 접이'); await pg.waitForSelector('#qr .empty'); assert.equal(await rows(), 0); assert.equal(G.lists.length, 0, '기본 기간은 구글에 묻지 않는다');
+  await pg.click('[data-span="3"]'); await pg.waitForSelector('#qr .card'); assert.equal(await rows(), 2); assert.match(await pg.textContent('#qr'), new RegExp(`${String(Y - 2).slice(2)}\\.3\\.5`));
+  assert.ok(G.lists.every(([c, a, b]) => c !== HOL && a.startsWith(`${Y - 3}`) && b.startsWith(`${Y - 1}-01-01`)), JSON.stringify(G.lists));
+  await pg.click('[data-span="all"]'); await pg.waitForFunction(() => !document.querySelector('#qr .note') && document.querySelectorAll('#qr .card').length === 3); await pg.screenshot({ path: OUT + '/search-all.png' });
+  await pg.fill('#q', '묶음'); await pg.waitForSelector('#qr [data-more]'); assert.match(await pg.textContent('#qr .sub'), /1,500건 중 100건/); await pg.click('#qr [data-more]'); assert.equal(await rows(), 200);
+  const asked = G.lists.length; await pg.click('[data-span="5"]'); await pg.waitForTimeout(200); assert.equal(G.lists.length, asked, '한 번 받은 기간은 다시 묻지 않는다');
+  await pg.click('[data-span="pick"]'); await pg.fill('#qa', old(3, '01-01')); await pg.fill('#qb', old(3, '12-31')); await pg.fill('#q', '급수관'); await pg.waitForTimeout(300); assert.equal(await rows(), 1); await pg.screenshot({ path: OUT + '/search-pick.png' });
+  await pg.click('#qr .tick'); await pg.waitForTimeout(700); assert.equal(sum('e3'), '[完][홍길동][초안]누리바이오_예전 센서'); await pg.click('#qr .tick'); await pg.waitForTimeout(700); assert.equal(sum('e3'), '[홍길동][초안]누리바이오_예전 센서');
+  await pg.click('#qr .cardmain'); await pg.waitForSelector('dialog.detail .when'); assert.match(await pg.textContent('dialog.detail .when'), new RegExp(`^${Y - 3}년`)); await pg.click('dialog [data-close]');
+  assert.equal(await stat(), s0, '밀린 일과 대시보드 숫자는 그대로'); assert.ok(await S('(m)=>m.S.view.size') > size0 + 1500);
+  await pg.evaluate(() => (0, 0)); await pg.reload(); await pg.waitForSelector('.chip'); assert.ok(await S('(m)=>m.S.view.size') < size0 + 5, '예전 일정은 기기에 쌓지 않는다'); assert.equal(await stat(), s0);
+  // 달력에서 예전 달을 열어도 나온다
+  await pg.fill('#cal .bar input[type=date]', old(2)); await pg.waitForSelector('.chip:has-text("접이식 급수관")'); await pg.click('[data-go="0"]');
+  // 로그인이 끊겼을 때: 있는 것만 보여 주고 다시 연결하면 이어서 찾는다
+  await pg.evaluate(() => localStorage.removeItem('wc:tok')); await pg.reload(); await pg.waitForSelector('.chip'); await pg.keyboard.press('/'); await pg.click('[data-span="all"]'); await pg.fill('#q', '급수관 최초'); await pg.waitForSelector('#qr [data-far]'); assert.equal(await rows(), 0); await pg.click('#qr [data-far]'); await pg.waitForSelector('#qr .card'); assert.equal(await rows(), 1);
+  await pg.click('[data-span="last"]'); await pg.click('dialog [data-close]');
+});
 await step('휴대폰 폭에서 도구 줄이 잘리지 않는다', async () => {
   for (const w of [320, 344, 360, 384, 412, 480, 700]) {
     const c = await b.newContext({ viewport: { width: w, height: 800 }, isMobile: true, hasTouch: true, timezoneId: 'Asia/Seoul', locale: 'ko-KR' }), p = await c.newPage(); await p.goto(URL0 + '?demo=1'); await p.waitForSelector('.chip');

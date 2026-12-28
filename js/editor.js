@@ -1,5 +1,5 @@
 // 일정 상세·작성·일괄 넘기기·검색·목록·설정 대화상자
-import { S, create, update, remove, unremove, canEdit, canTick, calOf, saveSettings, changeCalendars, failedOps, pendingOps, resolveOp, connect, sync, resetLocal, fetchCalendars } from './sync.js';
+import { S, create, update, remove, unremove, canEdit, canTick, calOf, saveSettings, changeCalendars, failedOps, pendingOps, resolveOp, connect, sync, resetLocal, fetchCalendars, winFrom, needFar, reach } from './sync.js';
 import * as auth from './auth.js';
 import { APP_VERSION } from './config.js';
 import * as R from './rules.js';
@@ -39,7 +39,7 @@ export function openDetail(k) {
     <div class="scroll">
       <h2>${esc(v.work ? v.name : v.title)}</h2>
       <p class="sub">${[v.client !== v.name && v.client, v.code, v.app].filter(Boolean).map(esc).join(' · ')}</p>
-      <p class="when">${ko(v.s)}${v.e !== v.s ? ' ~ ' + ko(v.e) : ''}${v.t0 ? ` ${v.t0}~${v.t1}` : ''}${v.loc ? ` · ${esc(v.loc)}` : ''}${v.due && v.type !== '기일' ? ` · 기한 ${ko(v.due)} <b class="due${!v.closed && diff(today(), v.due) <= 7 ? ' hot' : ''}">${dday(v.due)}</b>` : v.type === '기일' && !v.closed ? ` <b class="due${diff(today(), v.s) <= 7 ? ' hot' : ''}">${dday(v.s)}</b>` : ''}</p>
+      <p class="when">${v.s.slice(0, 4) !== today().slice(0, 4) ? `${v.s.slice(0, 4)}년 ` : ''}${ko(v.s)}${v.e !== v.s ? ' ~ ' + ko(v.e) : ''}${v.t0 ? ` ${v.t0}~${v.t1}` : ''}${v.loc ? ` · ${esc(v.loc)}` : ''}${v.due && v.type !== '기일' ? ` · 기한 ${ko(v.due)} <b class="due${!v.closed && diff(today(), v.due) <= 7 ? ' hot' : ''}">${dday(v.due)}</b>` : v.type === '기일' && !v.closed ? ` <b class="due${diff(today(), v.s) <= 7 ? ' hot' : ''}">${dday(v.s)}</b>` : ''}</p>
       ${canTick(v.cal) ? `<div class="seg" role="group" aria-label="상태">${Object.entries(R.STATUS).filter(([s]) => (own && v.work) || s === 'open' || s === 'done').map(([s, x]) => `<button type="button" data-st="${s}" aria-pressed="${v.status === s}">${x.label}</button>`).join('')}</div>` : ''}
       ${can ? `<div class="row move"><span>날짜 옮기기</span><button type="button" data-mv="${today()}">오늘</button><button type="button" data-mv="${add(today(), 1)}">내일</button><button type="button" data-mv="${nextWork(today())}">다음 근무일</button><button type="button" data-mv="${add(v.s, 7)}">1주 뒤</button><input type="date" data-mvd value="${v.s}" aria-label="날짜 고르기"></div>` : ''}
       ${can && own ? `<section class="log"><h3>경과 기록</h3><div class="chips">${(R.PHRASES[v.type] || []).map((p) => `<button type="button" data-ph="${esc(p)}">${esc(p)}</button>`).join('')}</div>
@@ -220,18 +220,56 @@ export function openList(title, list) {
   const d = dialog(`<header><h2>${esc(title)} <small>${list.length}건</small></h2><button type="button" class="iconbtn" data-close aria-label="닫기">${icon('x')}</button></header><div class="scroll cards">${list.slice(0, 300).map((v) => card(v, { date: true })).join('') || '<p class="empty">해당하는 일정이 없습니다.</p>'}${list.length > 300 ? '<p class="empty">앞의 300건만 보여 줍니다.</p>' : ''}</div>`, 'detail');
   d.addEventListener('click', (e) => { const b = e.target.closest('button'); if (b?.dataset.k) { d.close(); openDetail(b.dataset.k); } if (b?.dataset.tick) { toggleDone(b.dataset.tick); d.close(); } });
 }
+const SPANS = [['last', '작년부터'], ['3', '3년'], ['5', '5년'], ['all', '전체'], ['pick', '직접 지정']];
 export function openSearch() {
-  const d = dialog(`<header class="find"><input id="q" type="search" placeholder="사건번호, 고객사, 건명, 메모" aria-label="검색어" autocomplete="off"><button type="button" class="iconbtn" data-close aria-label="닫기">${icon('x')}</button></header><div class="scroll cards" id="qr"><p class="empty">제목과 메모를 함께 찾습니다. 띄어 쓰면 모두 들어 있는 일정만 나옵니다.</p></div>`, 'detail');
+  let kind = pref.span || 'last', from = pref.spanFrom || add(addMonths(today(), -36), 0), to = pref.spanTo || today(), max = 100, state = '', count = 0, lost = [];
+  const d = dialog(`<header class="find"><input id="q" type="search" placeholder="사건번호, 고객사, 건명, 메모" aria-label="검색어" autocomplete="off"><button type="button" class="iconbtn" data-close aria-label="닫기">${icon('x')}</button></header>
+    <div class="span"><div class="seg" role="group" aria-label="검색 기간">${SPANS.map(([k, n]) => `<button type="button" data-span="${k}">${n}</button>`).join('')}</div><div class="row pick"><input type="date" id="qa" value="${from}" aria-label="시작일"><span>~</span><input type="date" id="qb" value="${to}" aria-label="종료일"></div></div>
+    <div class="scroll cards" id="qr"></div>`, 'detail');
+  const range = () => (kind === 'pick' ? (from <= to ? [from, to] : [to, from]) : [kind === 'all' ? '' : kind === 'last' ? winFrom() : `${today().slice(0, 4) - kind}-01-01`, '']); // 3년 = 3년 전 1월 1일부터
+  const dot = (x) => x.split('-').map(Number).join('.'), said = () => { const [a, b] = range(); return a ? `${dot(a)}${b ? ` ~ ${dot(b)}` : '부터'}` : '전체 기간'; };
+  const words = () => $('#q', d).value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const note = () => ({ busy: `<p class="note">예전 일정을 구글에서 불러오는 중입니다${count ? ` · ${count.toLocaleString()}건` : ''}. 먼저 찾은 것부터 보입니다.</p>`,
+    login: '<p class="note">작년 이전 일정은 구글에 연결해야 찾을 수 있습니다. 지금은 기기에 있는 것만 보입니다. <button type="button" data-far>다시 연결</button></p>',
+    off: '<p class="note">인터넷에 연결되지 않아 기기에 있는 일정만 찾았습니다. <button type="button" data-far>다시 시도</button></p>',
+    fail: '<p class="note">예전 일정을 다 불러오지 못해 일부만 보입니다. <button type="button" data-far>다시 시도</button></p>' }[state] || (lost.length ? `<p class="note">불러오지 못한 캘린더: ${lost.map(esc).join(', ')}</p>` : ''));
+  const draw = () => {
+    if (!d.isConnected) return;
+    for (const b of $$('[data-span]', d)) b.setAttribute('aria-pressed', b.dataset.span === kind); $('.pick', d).hidden = kind !== 'pick';
+    const w = words(), box = $('#qr', d);
+    if (!w.length) { box.innerHTML = note() + '<p class="empty">제목과 메모를 함께 찾습니다. 띄어 쓰면 모두 들어 있는 일정만 나옵니다.</p>'; return; }
+    const now = today(), hit = [], [a, b] = range();
+    for (const v of S.view.values()) {
+      if (v.e < a || (b && v.s > b)) continue;
+      const t = v.title.toLowerCase(); let score = 0; if (w.every((x) => t.includes(x))) score = 1; else { const m = (S.memos.get(v.k) || '').toLowerCase(); if (!w.every((x) => t.includes(x) || m.includes(x))) continue; } hit.push([score, v]);
+    }
+    hit.sort((x, y) => y[0] - x[0] || Math.abs(diff(now, x[1].s)) - Math.abs(diff(now, y[1].s)));
+    const wider = kind !== 'all' && state !== 'busy' ? '<button type="button" class="wide" data-span="all">전체 기간에서 찾기</button>' : '';
+    box.innerHTML = note() + (hit.length ? `<p class="sub">${hit.length.toLocaleString()}건${hit.length > max ? ` 중 ${max}건` : ''} · ${said()}</p>` + hit.slice(0, max).map(([, v]) => card(v, { date: 'y' })).join('') + (hit.length > max ? '<button type="button" class="wide" data-more>100건 더 보기</button>' : wider) : `<p class="empty">${state === 'busy' ? '찾는 중입니다.' : `이 기간에는 찾는 일정이 없습니다. (${said()})`}</p>${wider}`);
+  };
+  // 고른 기간에 아직 받지 않은 예전 일정이 있으면 구글에서 받아 다시 찾는다.
+  let turn = 0;
+  const fetchFar = async () => {
+    const [a, b] = range(), me = ++turn; lost = []; count = 0;
+    if (!needFar(a, b)) { state = ''; return draw(); }
+    if (navigator.onLine === false) { state = 'off'; return draw(); }
+    if (!auth.token()) { state = 'login'; return draw(); }
+    state = 'busy'; draw(); let shown = 0;
+    try { const l = await reach(a, b, (n) => { if (me !== turn) return; count = n; if (Date.now() - shown > 400) { shown = Date.now(); const p = $('#qr .note', d); if (p) p.outerHTML = note(); } }); if (me !== turn) return; lost = l; state = ''; }
+    catch (e) { if (me !== turn) return; state = e.status === 401 ? 'login' : e.status === 0 ? 'off' : 'fail'; }
+    draw();
+  };
   let t = 0;
-  $('#q', d).addEventListener('input', (e) => { clearTimeout(t); t = setTimeout(() => {
-    const w = e.target.value.trim().toLowerCase().split(/\s+/).filter(Boolean); if (!w.length) return;
-    const now = today(), hit = [];
-    for (const v of S.view.values()) { const a = v.title.toLowerCase(); let score = 0; if (w.every((x) => a.includes(x))) score = 1; else { const m = (S.memos.get(v.k) || '').toLowerCase(); if (!w.every((x) => a.includes(x) || m.includes(x))) continue; } hit.push([score, v]); }
-    hit.sort((a, b) => b[0] - a[0] || Math.abs(diff(now, a[1].s)) - Math.abs(diff(now, b[1].s)));
-    $('#qr', d).innerHTML = hit.length ? `<p class="sub">${hit.length}건${hit.length > 100 ? ' 중 가까운 날짜 100건' : ''}</p>` + hit.slice(0, 100).map(([, v]) => card(v, { date: true })).join('') : '<p class="empty">찾는 일정이 없습니다.</p>';
-  }, 120); });
-  d.addEventListener('click', (e) => { const b = e.target.closest('button'); if (b?.dataset.k) { d.close(); openDetail(b.dataset.k); } else if (b?.dataset.tick) { toggleDone(b.dataset.tick); $('#q', d).dispatchEvent(new Event('input')); } });
-  $('#q', d).focus();
+  $('#q', d).addEventListener('input', () => { clearTimeout(t); t = setTimeout(() => { max = 100; if (words().length && !state && needFar(...range())) fetchFar(); else draw(); }, 120); });
+  d.addEventListener('change', (e) => { if (!/^q[ab]$/.test(e.target.id) || !valid(e.target.value)) return; if (e.target.id === 'qa') from = e.target.value; else to = e.target.value; savePref({ spanFrom: from, spanTo: to }); max = 100; fetchFar(); });
+  d.addEventListener('click', (e) => {
+    const b = e.target.closest('button'); if (!b) return; const x = b.dataset;
+    if (x.k) { d.close(); openDetail(x.k); } else if (x.tick) { toggleDone(x.tick); draw(); }
+    else if (x.span) { kind = x.span; savePref({ span: kind }); max = 100; fetchFar(); }
+    else if ('more' in x) { max += 100; draw(); }
+    else if ('far' in x) { if (state === 'login') connect().then(() => { sync(); return fetchFar(); }).catch(() => {}); else fetchFar(); }
+  });
+  draw(); $('#q', d).focus();
 }
 
 // ---------- 저장되지 않은 것 ----------

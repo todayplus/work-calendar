@@ -1,5 +1,5 @@
 // 대시보드 탭: 기기에 있는 일정만으로 바로 계산한다(별도 조회 없음).
-import { S } from './sync.js';
+import { S, isFar } from './sync.js';
 import { TYPES } from './rules.js';
 import { today, add, addMonths, monthStart, monthEnd, weekStart, short, dday, diff, DOW, dow, memoDate } from './dates.js';
 import { $, $$, esc, icon, pref, savePref, toast } from './ui.js';
@@ -9,7 +9,7 @@ import { openDetail, openList, openWeekly } from './editor.js';
 const RIGHTS = ['특허', '디자인', '상표'];
 const PERIODS = [['week', '주'], ['month', '월'], ['quarter', '분기'], ['year', '연']];
 let shift = 0, trendType = '', board = {};
-export const work = () => [...S.view.values()].filter((v) => v.cal === S.set.work && v.work && (!v.staff || v.staff === mine()));
+export const work = () => [...S.view.values()].filter((v) => v.cal === S.set.work && !isFar(v) && v.work && (!v.staff || v.staff === mine()));
 let me = ''; export const setMe = (x) => { me = x; }; const mine = () => me;
 
 export function range(p = pref.period, n = shift) {
