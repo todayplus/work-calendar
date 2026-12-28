@@ -35,7 +35,7 @@ export function caseInfo(v, h) {
   const app = (APP.test(all[0] || '') && all[0]) || filed.at(-1) || v.app || '', before = /^(초안|출원)$/.test(v.type) && !v.closed && app;
   return {
     code: v.code || '', client: (v.body.replace(v.code || '\0', '').replace(/^_+/, '').split('_').slice(0, -1)[0] || v.client || '').trim(), name: v.name || v.title,
-    kind: [v.right || '특허', ACT[v.type] || v.type, ...v.tags.filter((t) => t !== v.right)].filter((x, i, a) => x && a.indexOf(x) === i).join(' · '),
+    kind: [v.badge, ACT[v.type] || v.type, ...v.tags.filter((t) => t !== v.right)].filter((x, i, a) => x && a.indexOf(x) === i).join(' · '),
     appLabel: /^\d{2}OP/.test(v.code || '') && app ? '국내 출원번호' : before ? '앞선 출원번호' : '출원번호', app, applicant: after(/^출원인\s*[:：]\s*/), inventor: after(/^발명자\s*[:：]\s*/), refs: v.refs.filter((r) => r !== v.code).join(', '),
     dueLabel: v.type === '기일' ? '제출기일' : '기한', due: v.type === '기일' ? v.s : v.due || '',
     // 머리말 가운데 절차에 관한 줄만. 개인적인 메모나 명함은 저절로 싣지 않는다

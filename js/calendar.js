@@ -32,7 +32,9 @@ const G = { 1: '#7986cb', 2: '#33b679', 3: '#8e24aa', 4: '#e67c73', 5: '#f6bf26'
 // 내가 따로 칠한 색(기일·등록의 규칙 색은 빼고)은 점으로 보여 준다.
 const mark = (v) => (v.color && !(v.type === '기일' && v.color === '11') && !(v.type === '등록' && v.color === '9') ? `<i class="mark" style="background:${G[v.color] || '#888'}"></i>` : '');
 const own = (v) => v.cal === S.set.work;
-export const tag = (v) => `<b class="tag t${own(v) ? v.ti : 'x'}">${esc(own(v) ? (v.typeTag && v.type === '기타' ? v.typeTag.slice(0, 4) : v.t0 && v.type === '미팅' ? v.t0 : v.type) : calOf(v.cal)?.name.replace(/_?일정$/, '') || '일정')}</b>`;
+// 업무 배지: [특허|초안] [디자인|출원]. 월간 칸에서는 첫 글자만 보인다(css)
+const rt = (v) => (own(v) && v.badge ? `<i class="rt r-${v.badge}">${v.badge[0]}<s>${v.badge.slice(1)}</s></i>` : '');
+export const tag = (v) => `<em class="tg">${rt(v)}<b class="tag t${own(v) ? v.ti : 'x'}">${esc(own(v) ? (v.typeTag && v.type === '기타' ? v.typeTag.slice(0, 4) : v.t0 && v.type === '미팅' ? v.t0 : v.type) : calOf(v.cal)?.name.replace(/_?일정$/, '') || '일정')}</b></em>`;
 export const label = (v) => (pref.raw ? v.title : v.work ? (v.client && v.client !== v.name ? v.client + ' ' : '') + v.name : v.title.replace(/^\[[完완]\]\s*/, ''));
 const tick = (v, cls = '') => (canTick(v.cal) ? `<button type="button" class="tick${cls}" data-tick="${esc(v.k)}" aria-pressed="${v.closed}" title="${v.closed ? '완료 취소' : '완료'}" aria-label="${v.closed ? '완료 취소' : '완료'}: ${esc(label(v))}">${icon('check')}</button>` : '');
 const chip = (v) => `<div class="chip${v.closed ? ' done' : ''}" data-k="${esc(v.k)}"${canEdit(v.cal) ? ' draggable="true"' : ''} title="${esc(v.title)}">${tick(v, ' sm')}<button type="button" class="chipmain" data-k="${esc(v.k)}">${tag(v)}<span>${esc(label(v))}</span>${mark(v)}</button></div>`;
@@ -43,7 +45,7 @@ export function card(v, { date = false } = {}) {
   return `<article class="card${v.closed ? ' done' : ''}" data-k="${esc(v.k)}">
     ${tick(v) || '<span class="tick off"></span>'}
     <button type="button" class="cardmain" data-k="${esc(v.k)}">
-      <span class="r1">${tag(v)}${v.right && v.right !== '특허' ? `<em class="right">${v.right}</em>` : ''}${v.client && v.client !== v.name && !pref.raw ? `<strong>${esc(v.client)}</strong>` : ''}${mark(v)}${v.due && !v.closed ? `<span class="due${diff(today(), v.due) <= 7 ? ' hot' : ''}">${dday(v.due)}</span>` : ''}</span>
+      <span class="r1">${tag(v)}${v.client && v.client !== v.name && !pref.raw ? `<strong>${esc(v.client)}</strong>` : ''}${mark(v)}${v.due && !v.closed ? `<span class="due${diff(today(), v.due) <= 7 ? ' hot' : ''}">${dday(v.due)}</span>` : ''}</span>
       <span class="r2">${esc(pref.raw ? v.title : v.work ? v.name : v.title)}</span>
       ${meta ? `<span class="r3">${meta}</span>` : ''}
       ${v.ml && own(v) ? `<span class="r3 log">${esc(v.ml.line)}</span>` : ''}

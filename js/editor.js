@@ -35,7 +35,7 @@ export function openDetail(k) {
     const v = S.view.get(k); if (!v) return d.close();
     const memo = S.memos.get(k) || '', can = canEdit(v.cal), own = v.cal === S.set.work, steps = own && can ? R.nextSteps(v) : [];
     const kin = !own || !v.code ? [] : [...S.view.values()].filter((x) => x.k !== k && x.work && (x.code === v.code || x.refs.includes(v.code) || v.refs.includes(x.code))).sort((a, b) => a.s.localeCompare(b.s));
-    d.innerHTML = `<header>${tag(v)}<span class="sp">${[v.right, ...v.tags].filter((x, i, a) => x && a.indexOf(x) === i).map(esc).join(' · ')}</span>${v.link ? `<a class="iconbtn" href="${esc(v.link)}" target="_blank" rel="noopener" title="구글 캘린더에서 열기" aria-label="구글 캘린더에서 열기">${icon('out')}</a>` : ''}<button type="button" class="iconbtn" data-close aria-label="닫기">${icon('x')}</button></header>
+    d.innerHTML = `<header>${tag(v)}<span class="sp">${v.tags.filter((x, i, a) => x && x !== v.badge && a.indexOf(x) === i).map(esc).join(' · ')}</span>${v.link ? `<a class="iconbtn" href="${esc(v.link)}" target="_blank" rel="noopener" title="구글 캘린더에서 열기" aria-label="구글 캘린더에서 열기">${icon('out')}</a>` : ''}<button type="button" class="iconbtn" data-close aria-label="닫기">${icon('x')}</button></header>
     <div class="scroll">
       <h2>${esc(v.work ? v.name : v.title)}</h2>
       <p class="sub">${[v.client !== v.name && v.client, v.code, v.app].filter(Boolean).map(esc).join(' · ')}</p>

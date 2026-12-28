@@ -142,13 +142,15 @@ export function derive(l) {
   const refs = [...body.matchAll(new RegExp(CODE.source, 'g'))].map((m) => m[0]).filter((c) => c !== code);
   const right = !work ? '' : /\[상표\]/.test(title) ? '상표'
     : p.tags.includes('디자인') || /^SD/.test(code) || (type === '검토' && /디자인/.test(name) && !/특허/.test(title)) ? '디자인' : '특허';
+  // 배지에 적을 권리. 번호도 없고 제목에도 없는 검토·기타 업무는 아직 정해지지 않은 것으로 보고 비운다(통계는 right를 쓴다)
+  const badge = !work || /^(미팅|휴가)$/.test(type) || (/^(검토|기타)$/.test(type) && right === '특허' && !code && !/특허/.test(title)) ? '' : right;
   const closed = p.status === 'done' || p.status === 'reg' || p.status === 'drop';
   // 완료일: 메모의 마지막 날짜 줄이 일정일 90일 전 ~ 오늘 사이면 그 날짜, 아니면 일정 날짜
   let done = '';
   if (closed) { done = l.s; const d = l.ml && l.ml.d; if (d && d >= add(l.s, -90) && d <= today()) done = d; }
   return {
     ...l, title, type, ti: typeIndex[type], status: p.status, closed, done, staff: p.staff, typeTag: p.typeTag, tags: p.tags,
-    body: p.body, code, refs, client, name, due: type === '기일' ? l.s : dueOf(body, l.s), right, work,
+    body: p.body, code, refs, client, name, due: type === '기일' ? l.s : dueOf(body, l.s), right, badge, work,
     abroad: p.tags.some((t) => /^(US|EP|CN|JP|VN|SA|FOA|PCT|해외)$/.test(t)) || /OP/.test(code),
     out: p.tags.includes('외주'),
   };
