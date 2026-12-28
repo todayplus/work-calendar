@@ -70,7 +70,7 @@ await step('통지서 PDF → [OA검토]·[기일] 두 건', async () => {
   put({ id: 'ccccc1', summary: '[完][홍길동][출원]SP26-901_가온테크(김하늘 대표)_시험용 급수 장치', description: '<p>26.8.31(월) 출원완료</p><p>10-2026-0123456</p>', ...all(plus(-40)) });
   await pg.click('#pill'); await pg.waitForTimeout(500);
   const tmp = await ctx.newPage(); await tmp.setContent(NOTICE); const buffer = await tmp.pdf(); await tmp.close();
-  const [fc] = await Promise.all([pg.waitForEvent('filechooser'), pg.click('[data-pdf]')]); await fc.setFiles({ name: '통지서.pdf', mimeType: 'application/pdf', buffer });
+  const [fc] = await Promise.all([pg.waitForEvent('filechooser'), pg.click('[data-pdf]').then(() => pg.click('.dropzone'))]); await fc.setFiles({ name: '통지서.pdf', mimeType: 'application/pdf', buffer });
   await pg.waitForSelector('text=의견제출통지서 등록', { timeout: 15000 }); await pg.waitForTimeout(200); await pg.screenshot({ path: OUT + '/notice.png' });
   assert.equal(await pg.textContent('[data-o=기일]'), '[홍길동][기일][부분]SP26-901_가온테크(김하늘 대표)_시험용 급수 장치'); await pg.click('#nGo'); await pill('동기화됨'); await pg.waitForTimeout(900);
   const mk = [...G.ev.values()].filter((e) => /\[(기일|OA검토)\]\[부분\]SP26-901/.test(e.summary)); assert.equal(mk.length, 2);
@@ -89,9 +89,17 @@ await step('끌어다 놓기 안내: 끄는 동안만, 일정을 가리지 않�
   await pg.evaluate(async (b) => { const d = new DataTransfer(); d.items.add(new File([await (await fetch('data:application/pdf;base64,' + b)).blob()], '통지서.pdf')); document.querySelector('.cell').dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: d })); }, b64);
   await pg.waitForSelector('text=의견제출통지서 등록'); await pg.click('dialog [data-close]');
 });
+await step('통지서 등록 단추: 열린 칸에 끌어다 놓기', async () => {
+  const tmp = await ctx.newPage(); await tmp.setContent(NOTICE); const b64 = (await tmp.pdf()).toString('base64'); await tmp.close();
+  const fire = (type, sel, names) => pg.evaluate(async ([type, sel, names, b]) => { const d = new DataTransfer(), pdf = await (await fetch('data:application/pdf;base64,' + b)).blob(); for (const n of names) d.items.add(new File([pdf], n)); document.querySelector(sel).dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: d })); }, [type, sel, names, b64]);
+  await pg.click('[data-pdf]'); await pg.waitForSelector('.dropzone'); await fire('dragover', '.dropzone', ['a.pdf']); assert.notEqual(await pg.evaluate(() => getComputedStyle(document.querySelector('.dropzone')).boxShadow), 'none'); await pg.screenshot({ path: OUT + '/dropzone.png' });
+  await fire('drop', '.dropzone', ['a.txt']); await pg.waitForSelector('text=PDF 파일만'); assert.equal(await pg.locator('.dropzone').count(), 1, 'PDF가 아니면 칸이 그대로 있다');
+  await fire('drop', '.dropzone', ['하나.pdf', '둘.pdf']); for (const n of ['하나.pdf', '둘.pdf']) { await pg.waitForSelector(`dialog.edit .sub:has-text("${n}")`, { timeout: 15000 }); assert.equal(await pg.locator('.dropzone').count(), 0); await pg.click('dialog [data-close]'); await pg.waitForTimeout(200); }
+  assert.equal(await pg.locator('dialog[open]').count(), 0);
+});
 await step('같은 통지서를 다시 넣으면 중복 등록을 막는다', async () => {
   const tmp = await ctx.newPage(); await tmp.setContent(NOTICE); const buffer = await tmp.pdf(); await tmp.close();
-  const [fc] = await Promise.all([pg.waitForEvent('filechooser'), pg.click('[data-pdf]')]); await fc.setFiles({ name: '통지서.pdf', mimeType: 'application/pdf', buffer });
+  const [fc] = await Promise.all([pg.waitForEvent('filechooser'), pg.click('[data-pdf]').then(() => pg.click('.dropzone'))]); await fc.setFiles({ name: '통지서.pdf', mimeType: 'application/pdf', buffer });
   await pg.waitForSelector('text=이미 열린 [기일]'); assert.equal(await pg.isDisabled('#nGo'), true); await pg.click('dialog [data-close]');
 });
 await step('주간업무보고서: 미리보기·고치기·줄 빼기·저장·맞추기', async () => {

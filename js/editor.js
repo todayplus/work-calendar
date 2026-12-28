@@ -204,7 +204,14 @@ export function openEdit(init = {}) {
 
 // 무거운 기능은 쓸 때만 불러온다.
 const docs = (f, ...a) => import('./docs.js').then((m) => m[f](...a)).catch((e) => toast(navigator.onLine === false ? '이 기능은 처음 한 번 인터넷 연결이 필요합니다.' : `열지 못했습니다: ${e.message}`));
-export function pickNotice() { const i = Object.assign(document.createElement('input'), { type: 'file', accept: 'application/pdf,.pdf', multiple: true }); i.onchange = () => openNotices([...i.files]); i.click(); }
+const chooseNotice = (then) => { const i = Object.assign(document.createElement('input'), { type: 'file', accept: 'application/pdf,.pdf', multiple: true }); i.onchange = () => { if (i.files.length) { then?.(); openNotices([...i.files]); } }; i.click(); };
+/** 통지서 등록: 마우스를 쓰는 기기에서는 끌어다 놓는 칸을 먼저 연다(놓는 처리는 app.js). 휴대폰은 바로 파일 고르기. */
+export function pickNotice() {
+  if (!matchMedia('(hover:hover) and (pointer:fine)').matches) return chooseNotice();
+  const d = dialog(`<header><h2>의견제출통지서 등록</h2><button type="button" class="iconbtn" data-close aria-label="닫기">${icon('x')}</button></header>
+    <div class="scroll"><button type="button" class="dropzone" autofocus>${icon('doc')}<b>통지서 PDF를 여기에 끌어다 놓으세요</b><span>또는 눌러서 파일 고르기</span></button><p class="sub">여러 개를 한 번에 넣을 수 있습니다. 읽은 내용을 확인한 뒤에 등록됩니다. 파일은 이 기기 안에서만 읽습니다.</p></div>`, 'dropdlg');
+  $('.dropzone', d).onclick = () => chooseNotice(() => d.close());
+}
 export const openNotices = (files) => docs('notices', files);
 export const openWeekly = () => docs('weekly');
 export const openOrder = (k) => docs('order', k);
