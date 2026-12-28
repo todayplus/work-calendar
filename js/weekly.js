@@ -1,6 +1,6 @@
 // 주간업무보고서: 캘린더 일정을 사무소 양식(지난주 실적 / 이번주 계획·현황)으로 옮긴다. 화면과 무관한 순수 함수.
 import { add, diff, dow, weekStart, make, valid } from './dates.js';
-import { esc, DAY } from './rules.js';
+import { esc, DAY, tagName } from './rules.js';
 
 export const PAST = ['초안송부', '출원/제출', 'OA검토', 'OA제출', '출장/상담', '검토완료'];
 export const NOW = ['검토대기', '검토완료', '초안작성예정', '본출원예정', '출원대기', 'OA검토', '출장/상담'];
@@ -35,7 +35,7 @@ const rawClient = (v) => {
   return parts.length > 1 ? parts[0] : v.client ? parts[0] || '' : '';
 };
 const desc = (v, drop = []) => {
-  const t = v.tags.filter((x) => x !== '디자인' && !drop.includes(x)).map((x) => `[${x}]`).join('');
+  const t = v.tags.filter((x) => x !== '디자인' && !drop.includes(x)).map((x) => `[${tagName(x)}]`).join('');
   const name = v.name;
   return (v.right === '디자인' ? '[디]' : v.right === '상표' ? '[상]' : '') + t + (name === rawClient(v) ? '' : name);
 };
@@ -68,11 +68,11 @@ export function build(views, memos, mon, staff = '') {
         const put = (c, status, x) => past[c].push(row(v, { ...o, status: drop ? '포기' : status, ...x }));
         if (v.type === '초안') drop ? put('출원/제출', '') : put('초안송부', '송부');
         else if (v.type === '출원') put('출원/제출', '출원', { desc: desc(v, ['본출원']) });
-        else if (v.type === '우선심사' || v.typeTag === '자진보정' || v.typeTag === '공지예외주장증명서류') put('출원/제출', '제출', { desc: `[${v.typeTag}]${desc(v)}` });
+        else if (v.type === '우선심사' || v.typeTag === '자진보정' || v.typeTag === '공지예외주장증명서류') put('출원/제출', '제출', { desc: `[${tagName(v.typeTag)}]${desc(v)}` });
         else if (v.type === 'OA검토') put('OA검토', '송부');
         else if (v.type === '기일') put('OA제출', '완료');
         else if (v.type === '검토' || v.type === '선행조사') put('검토완료', '송부', L.length ? { got: md(L[0].d).replace('/', '.') } : {});
-        else check.push(`${v.title}: [${v.typeTag}]는 넣을 구분이 정해져 있지 않아 뺐습니다`);
+        else check.push(`${v.title}: [${tagName(v.typeTag)}]는 넣을 구분이 정해져 있지 않아 뺐습니다`);
         if (!end) check.push(`${v.title}: 메모에 날짜 줄이 없어 일정 날짜로 넣었습니다`);
       }
       // 검토의견을 보냈고 다음 일정이 아직 없는 건은 '검토완료'로 남긴다
@@ -88,8 +88,8 @@ export function build(views, memos, mon, staff = '') {
     else if (v.type === '출원') { now['출원대기'].push(row(v, o)); if (!sent) check.push(`${v.title}: 메모에 '초안송부' 기록이 없는데 [출원]입니다`); }
     else if (v.type === '초안' && later) now['본출원예정'].push(row(v, { ...o, later: true, desc: desc(v, ['본출원']), due: ymd(v.due), got: ymd(v.due), etc: [refs(v).join(','), hist(L)].filter(Boolean).join('/'), sort: v.due || '9' }));
     else if (v.type === '초안') now['초안작성예정'].push(row(v, o));
-    else if (v.type === '우선심사') { if (!mine.some((x) => x !== v && !x.closed && x.type === '출원' && x.code && x.code === v.code)) now['출원대기'].push(row(v, { ...o, desc: `[${v.typeTag}]${desc(v)}` })); }
-    else now[/조사서|작성/.test(v.typeTag) ? '초안작성예정' : '검토대기'].push(row(v, { ...o, desc: `[${v.typeTag}]${desc(v)}` }));
+    else if (v.type === '우선심사') { if (!mine.some((x) => x !== v && !x.closed && x.type === '출원' && x.code && x.code === v.code)) now['출원대기'].push(row(v, { ...o, desc: `[${tagName(v.typeTag)}]${desc(v)}` })); }
+    else now[/조사서|작성/.test(v.typeTag) ? '초안작성예정' : '검토대기'].push(row(v, { ...o, desc: `[${tagName(v.typeTag)}]${desc(v)}` }));
   }
   // 같은 사건의 [OA검토]와 [기일]은 기일 한 줄로 합친다
   const seen = new Map();

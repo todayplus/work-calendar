@@ -11,6 +11,20 @@ t('기본 제목', () => { const e = ev('[完][홍길동][초안][본출원]SP26
   assert.deepEqual([e.status, e.staff, e.type, e.code, e.client, e.name, e.due, e.done, e.refs], ['done', '홍길동', '초안', 'SP26-162', '가온테크', '급수 장치', '2027-11-05', '2026-11-28', ['SP26-144']]); });
 t('번호가 가운데', () => { const e = ev('[홍길동][출원]가온테크_SP26-157_급수 장치'); assert.deepEqual([e.code, e.client, e.name], ['SP26-157', '가온테크', '급수 장치']); });
 t('해외 번호(고객사)', () => { const e = ev('[홍길동][기일][US][FOA]23OP0911US(가온)_수전(DUAL)'); assert.deepEqual([e.type, e.code, e.client, e.abroad, e.due], ['기일', '23OP0911US', '가온', true, '2026-12-30']); });
+t('태그 추가·이름 바꾸기·숨기기: 예전 제목도 알아보고 집계는 그대로', () => {
+  const set = R.tagSet(); assert.equal(R.packTags(set), null);
+  set.types.find((x) => x.id === '초안').name = '명세서'; set.types.push({ id: '연차료', name: '연차료', as: '등록', color: 5, off: false, old: [], custom: true }); set.groups[1].tags.find((x) => x.id === 'US').name = '미국'; set.groups[4].tags.push({ id: '긴급', name: '긴급', off: false, old: ['급함'], custom: true }); set.types.find((x) => x.id === '작성').off = true;
+  const cfg = JSON.parse(JSON.stringify(R.packTags(set))); R.setTags(cfg);
+  try {
+    assert.equal(R.composeTitle({ staff: '홍길동', typeTag: '초안', tags: ['긴급', 'US'], body: '가온_센서' }), '[홍길동][명세서][미국][긴급]가온_센서');
+    for (const x of ['[홍길동][명세서][미국][급함]가온_센서', '[홍길동][초안][US][긴급]가온_센서']) { const v = ev(x); assert.deepEqual([v.type, v.typeTag, v.tags, v.tl], ['초안', '초안', ['US', '긴급'], '명세서']); }
+    const y = ev('[홍길동][연차료]SP20-001_가온_센서'); assert.deepEqual([y.type, y.tl, y.tc, y.staff], ['등록', '연차료', 5, '홍길동']);
+    assert.ok(!R.TYPE_TAGS.includes('작성')); assert.equal(ev('[홍길동][작성]가온_센서').type, '기타');
+    assert.deepEqual([R.parseQuick('명세서 미국 가온_센서', '2026-12-28')].map((x) => [x.typeTag, x.tags])[0], ['초안', ['US']]);
+    assert.deepEqual(R.packTags(R.tagSet()), cfg);
+  } finally { R.setTags(null); }
+  assert.equal(ev('[홍길동][초안]가온_센서').tl, '초안'); assert.ok(R.badName('完') && R.badName('a]b') && R.badName('SP26-001') && !R.badName('연차료'));
+});
 t('배지에 적을 권리', () => { const b = (x) => ev(x).badge; assert.deepEqual(['[홍길동][초안]가온_센서', '[홍길동][기일]SD26-075_가온_마개', '[홍길동][출원][디자인]가온_용기', '[홍길동][검토]가온_아이디어', '[홍길동][검토]SP26-100_가온_센서', '[홍길동][검토]가온_특허 상담', '[홍길동][검토]가온_디자인 문의', '[홍길동][출원][상표]가온_로고', '가온 방문'].map(b), ['특허', '디자인', '디자인', '', '특허', '특허', '디자인', '상표', '']); });
 t('디자인', () => { assert.equal(ev('[홍길동][초안]SD26-075_가온_마개').right, '디자인'); assert.equal(ev('[홍길동][초안][디자인]가온_마개').right, '디자인'); assert.equal(ev('[홍길동][초안]SP26-075_가온_마개').right, '특허'); });
 t('미팅·연차', () => { assert.equal(ev('가온테크 방문', { t0: '14:00' }).type, '미팅'); assert.equal(ev('연차(건강검진)', { t0: '09:00' }).type, '휴가'); assert.equal(ev('[完]가온 내방', { t0: '09:00' }).work, false); });

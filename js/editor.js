@@ -35,7 +35,7 @@ export function openDetail(k) {
     const v = S.view.get(k); if (!v) return d.close();
     const memo = S.memos.get(k) || '', can = canEdit(v.cal), own = v.cal === S.set.work, steps = own && can ? R.nextSteps(v) : [];
     const kin = !own || !v.code ? [] : [...S.view.values()].filter((x) => x.k !== k && x.work && (x.code === v.code || x.refs.includes(v.code) || v.refs.includes(x.code))).sort((a, b) => a.s.localeCompare(b.s));
-    d.innerHTML = `<header>${tag(v)}<span class="sp">${v.tags.filter((x, i, a) => x && x !== v.badge && a.indexOf(x) === i).map(esc).join(' · ')}</span>${v.link ? `<a class="iconbtn" href="${esc(v.link)}" target="_blank" rel="noopener" title="구글 캘린더에서 열기" aria-label="구글 캘린더에서 열기">${icon('out')}</a>` : ''}<button type="button" class="iconbtn" data-close aria-label="닫기">${icon('x')}</button></header>
+    d.innerHTML = `<header>${tag(v)}<span class="sp">${v.tags.filter((x, i, a) => x && x !== v.badge && a.indexOf(x) === i).map(R.tagName).map(esc).join(' · ')}</span>${v.link ? `<a class="iconbtn" href="${esc(v.link)}" target="_blank" rel="noopener" title="구글 캘린더에서 열기" aria-label="구글 캘린더에서 열기">${icon('out')}</a>` : ''}<button type="button" class="iconbtn" data-close aria-label="닫기">${icon('x')}</button></header>
     <div class="scroll">
       <h2>${esc(v.work ? v.name : v.title)}</h2>
       <p class="sub">${[v.client !== v.name && v.client, v.code, v.app].filter(Boolean).map(esc).join(' · ')}</p>
@@ -46,7 +46,7 @@ export function openDetail(k) {
       ${can && own ? `<section class="log"><h3>경과 기록</h3><div class="chips">${(R.PHRASES[v.type] || []).map((p) => `<button type="button" data-ph="${esc(p)}">${esc(p)}</button>`).join('')}</div>
         <div class="row"><input type="date" id="logD" value="${date}" aria-label="경과 날짜"><input id="logT" placeholder="예: 초안송부" aria-label="경과 내용"></div>
         <div class="row end"><button type="button" data-log="">메모에 기록</button>${v.closed ? '' : `<button type="button" class="primary" data-log="done">기록하고 완료</button>`}</div></section>` : ''}
-      ${steps.length ? `<section><h3>다음 단계 일정 만들기</h3><div class="row">${steps.map((s, i) => `<button type="button" data-next="${i}">${icon('plus')}${s.label}</button>`).join('')}</div></section>` : ''}
+      ${steps.length ? `<section><h3>다음 단계 일정 만들기</h3><div class="row">${steps.map((s, i) => `<button type="button" data-next="${i}">${icon('plus')}${esc(R.tagName(s.label))}</button>`).join('')}</div></section>` : ''}
       <section><h3>메모 ${can && !editing ? '<button type="button" class="textbtn" data-memo>고치기</button>' : ''}</h3>${editing ? `<textarea id="memoT" rows="14">${esc(memo)}</textarea><div class="row end"><button type="button" data-memox>취소</button><button type="button" class="primary" data-memos>메모 저장</button></div>` : `<div class="memo">${memo ? link(memo) : '<span class="empty">메모가 없습니다.</span>'}</div>`}</section>
       ${kin.length ? `<section><h3>같은 사건 일정 ${kin.length}건</h3><ul class="kin">${kin.map((x) => `<li><button type="button" data-kin="${esc(x.k)}"><span>${x.s.slice(2).replace(/-/g, '.')}</span>${tag(x)}<span class="kst">${R.STATUS[x.status].label}</span><span class="kn">${esc(x.code === v.code ? x.tags.join(' · ') || x.name : x.code + ' ' + x.name)}</span></button></li>`).join('')}</ul></section>` : ''}
     </div>
@@ -105,8 +105,8 @@ export function openEdit(init = {}) {
   const d = dialog(`<form method="dialog"><header><h2>${old ? '일정 고치기' : '새 일정'}</h2>${old ? '' : '<button type="button" class="textbtn" id="ePdf">통지서 PDF로 등록</button>'}<button type="button" class="iconbtn" data-close aria-label="닫기">${icon('x')}</button></header>
   <div class="scroll">
     ${init.note ? `<p class="note">${esc(init.note)}</p>` : ''}
-    <div class="only-work"><h3>유형</h3><div class="chips" id="eType">${['', ...R.TYPE_TAGS].map((t) => `<button type="button" data-t="${t}">${t || '미팅·통화'}</button>`).join('')}</div>
-    <div id="eTags">${R.DETAILS.map((g) => `<div class="chips"><span>${g.label}</span>${g.tags.map((t) => `<button type="button" data-g="${t}">${t}</button>`).join('')}</div>`).join('')}</div></div>
+    <div class="only-work"><h3>유형 <button type="button" class="textbtn" id="eMan">태그 추가·수정</button></h3><div class="chips" id="eType"></div>
+    <div id="eTags"></div></div>
     <label class="fld combo"><span>내용</span><textarea id="eBody" rows="2" enterkeyhint="done"></textarea><div id="eSug" hidden></div></label>
     <div class="grid2">
       <label class="fld"><span>날짜</span><input type="date" id="eS" required></label>
@@ -126,6 +126,13 @@ export function openEdit(init = {}) {
   const g = (id) => $('#' + id, d);
   g('eBody').value = f.body; g('eS').value = f.s; g('eE').value = f.e; g('eT0').value = f.t0; g('eT1').value = f.t1; g('eRem').value = f.rem; g('eLoc').value = f.loc; g('eMemo').value = f.memo; g('eDue').value = R.dueOf(f.body, base);
   if (g('eCal')) g('eCal').value = f.cal;
+  // 숨긴 태그라도 이 일정에 이미 붙어 있으면 보여 준다
+  const chips = () => {
+    g('eType').innerHTML = ['', ...R.TYPE_TAGS, ...(f.typeTag && !R.TYPE_TAGS.includes(f.typeTag) ? [f.typeTag] : [])].map((t) => `<button type="button" data-t="${esc(t)}">${t ? esc(R.tagName(t)) : '미팅·통화'}</button>`).join('');
+    const listed = new Set(R.DETAILS.flatMap((x) => x.tags)), rest = f.tags.filter((t) => !listed.has(t));
+    g('eTags').innerHTML = [...R.DETAILS, ...(rest.length ? [{ label: '그 밖', tags: rest }] : [])].map((x) => `<div class="chips"><span>${x.label}</span>${x.tags.map((t) => `<button type="button" data-g="${esc(t)}">${esc(R.tagName(t))}</button>`).join('')}</div>`).join('');
+  };
+  chips();
   let remTouched = !!old;
   const paint = () => {
     const work = mine();
@@ -167,6 +174,7 @@ export function openEdit(init = {}) {
     else if (x.g) { f.tags = f.tags.includes(x.g) ? f.tags.filter((t) => t !== x.g) : [...f.tags, x.g]; d.dataset.dirty = 1; paint(); }
     else if (x.hit) { const v = hits[+x.hit]; f.body = v.body; g('eBody').value = v.body; for (const t of v.tags) if (['디자인', '상표', '공동'].includes(t) && !f.tags.includes(t)) f.tags.push(t); if (!f.memo.trim()) { f.memo = S.memos.get(v.k) || ''; g('eMemo').value = f.memo; } g('eDue').value = R.dueOf(f.body, base); hits = []; sug.hidden = true; paint(); }
     else if (b.id === 'ePdf') { d.close(); pickNotice(); }
+    else if (b.id === 'eMan') openTags(() => { chips(); paint(); });
     else if (b.id === 'eHead') { const h = R.MEMO_HEAD[f.tags.includes('디자인') ? '디자인기일' : '기일']; f.memo = h + (f.memo.trim() ? '\n\n' + f.memo : ''); g('eMemo').value = f.memo; g('eMemo').focus(); }
     else if (b.id === 'eToday') { f.memo = R.appendText(f.memo, [R.logLine(today(), '')]) + ' '; const m = g('eMemo'); m.value = f.memo; m.focus(); m.setSelectionRange(f.memo.length, f.memo.length); }
   });
@@ -200,6 +208,7 @@ export function pickNotice() { const i = Object.assign(document.createElement('i
 export const openNotices = (files) => docs('notices', files);
 export const openWeekly = () => docs('weekly');
 export const openOrder = (k) => docs('order', k);
+export const openTags = (after) => import('./tags.js').then((m) => m.openTags(after)).catch((e) => toast(e.message));
 
 // ---------- 미완료 넘기기 ----------
 export function openRoll(from) {
@@ -300,6 +309,7 @@ export async function openSettings() {
   <label class="fld"><span>화면 밝기</span><select data-p="theme"><option value="">기기 설정 따름</option><option value="light">밝게</option><option value="dark">어둡게</option></select></label>
   <label class="fld"><span>'오래 멈춘 일' 기준</span><select data-p="stale"><option value="14">14일</option><option value="30">30일</option><option value="60">60일</option></select></label></div>
   ${S.demo ? '' : `<label class="check"><input type="checkbox" id="sRemind" ${pref.remind ? 'checked' : ''}> 앱이 열려 있을 때 미팅 10분 전과 아침 9시 기일을 알림으로 받기</label>`}</section>
+  <section><h3>제목 태그</h3><p class="sub">유형(초안·출원…)과 세부(최후·외주…) 태그를 추가하고 이름·색·순서를 고칩니다.</p><div class="row"><button type="button" data-a="tags">태그 추가·수정</button></div></section>
   <section><h3>고객사 이름 합치기</h3><p class="sub">대시보드에서 같은 고객사로 셉니다. 한 줄에 하나씩 <b>쓴이름=합칠이름</b></p><textarea id="sAlias" rows="4" placeholder="가온=가온테크">${esc(S.set.alias)}</textarea></section>
   ${S.demo ? '' : `<section><h3>다른 기기로 옮기기</h3><div class="row"><button type="button" data-a="exp">설정 파일 저장</button><button type="button" data-a="imp">설정 파일 불러오기</button></div></section>
   <details><summary>구글 클라이언트 ID</summary><label class="fld"><span>비워 두면 기본값을 씁니다</span><input id="sCid" value="${esc(ls.get('wc:clientId') || '')}" placeholder="….apps.googleusercontent.com"></label></details>`}
@@ -308,6 +318,7 @@ export async function openSettings() {
   d.addEventListener('click', async (e) => {
     const a = e.target.closest('button')?.dataset.a; if (!a) return;
     try {
+      if (a === 'tags') openTags();
       if (a === 'in') { await connect(); d.close(); openSettings(); }
       if (a === 'cals') { if (!auth.token()) await connect(); else await fetchCalendars(); d.close(); openSettings(); }
       if (a === 'reset') { await resetLocal(); d.close(); if (!auth.token()) await connect(); sync(); toast('구글에서 전체를 다시 받고 있습니다.'); }

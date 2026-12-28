@@ -1,7 +1,7 @@
 // 캘린더 탭: 월·주·일·목록
 import { S, canEdit, canTick, calOf, isFar, needFar, reach } from './sync.js';
 import * as auth from './auth.js';
-import { TYPES } from './rules.js';
+import { TYPES, tagName } from './rules.js';
 import { DOW, today, add, addMonths, dow, weekStart, monthStart, monthEnd, ko, short, dday, diff, nowTime, memoDate } from './dates.js';
 import { $, $$, esc, icon, pref, savePref, toast } from './ui.js';
 import { openDetail, openEdit, openRoll, toggleDone, moveTo, pickNotice } from './editor.js';
@@ -34,14 +34,14 @@ const mark = (v) => (v.color && !(v.type === '기일' && v.color === '11') && !(
 const own = (v) => v.cal === S.set.work;
 // 업무 배지: [특허|초안] [디자인|출원]. 월간 칸에서는 첫 글자만 보인다(css)
 const rt = (v) => (own(v) && v.badge ? `<i class="rt r-${v.badge}">${v.badge[0]}<s>${v.badge.slice(1)}</s></i>` : '');
-export const tag = (v) => `<em class="tg">${rt(v)}<b class="tag t${own(v) ? v.ti : 'x'}">${esc(own(v) ? (v.typeTag && v.type === '기타' ? v.typeTag.slice(0, 4) : v.t0 && v.type === '미팅' ? v.t0 : v.type) : calOf(v.cal)?.name.replace(/_?일정$/, '') || '일정')}</b></em>`;
+export const tag = (v) => `<em class="tg">${rt(v)}<b class="tag t${own(v) ? v.tc : 'x'}">${esc(own(v) ? v.tl : calOf(v.cal)?.name.replace(/_?일정$/, '') || '일정')}</b></em>`;
 export const label = (v) => (pref.raw ? v.title : v.work ? (v.client && v.client !== v.name ? v.client + ' ' : '') + v.name : v.title.replace(/^\[[完완]\]\s*/, ''));
 const tick = (v, cls = '') => (canTick(v.cal) ? `<button type="button" class="tick${cls}" data-tick="${esc(v.k)}" aria-pressed="${v.closed}" title="${v.closed ? '완료 취소' : '완료'}" aria-label="${v.closed ? '완료 취소' : '완료'}: ${esc(label(v))}">${icon('check')}</button>` : '');
 const chip = (v) => `<div class="chip${v.closed ? ' done' : ''}" data-k="${esc(v.k)}"${canEdit(v.cal) ? ' draggable="true"' : ''} title="${esc(v.title)}">${tick(v, ' sm')}<button type="button" class="chipmain" data-k="${esc(v.k)}">${tag(v)}<span>${esc(label(v))}</span>${mark(v)}</button></div>`;
 
 export function card(v, { date = false } = {}) {
   const late = !v.closed && v.type !== '기일' && v.due && v.due < v.s;
-  const meta = [date ? (date === 'y' ? memoDate(v.s) : short(v.s)) : '', v.t0 ? `${v.t0}~${v.t1}` : '', v.code, v.tags.filter((t) => t !== v.right).join(' · '), v.loc].filter(Boolean).map(esc).join('<i>·</i>');
+  const meta = [date ? (date === 'y' ? memoDate(v.s) : short(v.s)) : '', v.t0 ? `${v.t0}~${v.t1}` : '', v.code, v.tags.filter((t) => t !== v.right).map(tagName).join(' · '), v.loc].filter(Boolean).map(esc).join('<i>·</i>');
   return `<article class="card${v.closed ? ' done' : ''}" data-k="${esc(v.k)}">
     ${tick(v) || '<span class="tick off"></span>'}
     <button type="button" class="cardmain" data-k="${esc(v.k)}">

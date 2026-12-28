@@ -17,22 +17,58 @@ export const TYPES = [
   { id: '휴가', tags: [] },
 ];
 export const typeIndex = Object.fromEntries(TYPES.map((t, i) => [t.id, i]));
-const TAG2TYPE = {};
-for (const t of TYPES) for (const g of t.tags) TAG2TYPE[g] = t.id;
-export const typeOfTag = (tag) => TAG2TYPE[tag] || (tag ? '기타' : '');
+const BASE2TYPE = {};
+for (const t of TYPES) for (const g of t.tags) BASE2TYPE[g] = t.id;
 
-// 새 일정에서 고르는 유형 태그
-export const TYPE_TAGS = ['검토', '초안', '출원', '우선심사', '일괄심사', 'OA검토', '기일', '등록', '자진보정', '선행조사보고서', '확인', '작성', '심사순위확인', '공지예외주장증명서류', '기술수요조사서'];
-
-// 세부 태그: 이 순서대로 붙인다.
-export const DETAILS = [
+// 새 일정에서 고르는 유형 태그(기본)
+const BASE_TYPES = ['검토', '초안', '출원', '우선심사', '일괄심사', 'OA검토', '기일', '등록', '자진보정', '선행조사보고서', '확인', '작성', '심사순위확인', '공지예외주장증명서류', '기술수요조사서'];
+// 세부 태그(기본): 이 순서대로 붙인다.
+const BASE_GROUPS = [
   { label: '출원 종류', tags: ['본출원', '임시', '분할', 'PCT', '국내진입', '디자인', '상표', '공동'] },
   { label: '해외', tags: ['US', 'EP', 'CN', 'JP', 'VN', 'SA', 'FOA'] },
   { label: 'OA 성격', tags: ['최후', '부분', '재심사'] },
   { label: '진행 방식', tags: ['외주'] },
+  { label: '내 태그', tags: [] },
 ];
-const DETAIL_ORDER = DETAILS.flatMap((g) => g.tags);
-const KNOWN = new Set([...Object.keys(TAG2TYPE), ...DETAIL_ORDER, ...TYPE_TAGS, '침해', '해외', '미팅']);
+
+// ---------- 사용자가 고친 태그 ----------
+// 태그마다 바뀌지 않는 id(기본 태그는 원래 이름)와 제목에 적는 name을 따로 둔다. 코드는 id만 보므로 이름을 바꿔도 집계·보고서가 맞고,
+// 예전 이름(old)으로 적힌 제목도 계속 알아본다.
+export const TYPE_TAGS = [], DETAILS = []; // 화면에 보일 것(id). setTags가 채운다
+let TAGSET, TAG2TYPE, NAME, TYPE_ID, DETAIL_ID, DETAIL_ORDER, KNOWN;
+const BASE_IDS = new Set([...BASE_TYPES, ...BASE_GROUPS.flatMap((g) => g.tags)]);
+/** cfg: { types: [{id,name,as,color,off,old}], groups: [{label, tags: [{id,name,off,old}]}] } 또는 비움(기본값) */
+export function setTags(cfg) {
+  const fix = (x) => ({ id: x.id, name: x.name || x.id, off: !!x.off, old: [...(x.old || [])], custom: !BASE_IDS.has(x.id) }), seen = new Set(), once = (x) => x && x.id && !seen.has(x.id) && seen.add(x.id);
+  const types = (cfg?.types || []).filter(once).map((x) => ({ ...fix(x), as: BASE2TYPE[x.id] || (typeIndex[x.as] === undefined ? '기타' : x.as), color: Number.isInteger(x.color) ? x.color : null }));
+  for (const id of BASE_TYPES) if (!seen.has(id) && seen.add(id)) types.push({ ...fix({ id }), as: BASE2TYPE[id], color: null });
+  const groups = BASE_GROUPS.map((g) => ({ label: g.label, tags: (cfg?.groups?.find((x) => x.label === g.label)?.tags || []).filter(once).map(fix) }));
+  BASE_GROUPS.forEach((g, n) => { for (const id of g.tags) if (!seen.has(id) && seen.add(id)) groups[n].tags.push(fix({ id })); });
+  TAGSET = { types, groups };
+  const details = groups.flatMap((g) => g.tags);
+  TAG2TYPE = { ...BASE2TYPE }; for (const t of types) TAG2TYPE[t.id] = t.as;
+  NAME = new Map([...types, ...details].map((t) => [t.id, t.name]));
+  // 글자 → id. 예전 이름을 먼저 넣고 지금 이름으로 덮는다
+  const index = (l) => { const m = new Map(); for (const t of l) { m.set(t.id, t.id); for (const o of t.old) if (!m.has(o)) m.set(o, t.id); } for (const t of l) m.set(t.name, t.id); return m; };
+  TYPE_ID = index(types); for (const g of Object.keys(BASE2TYPE)) if (!TYPE_ID.has(g)) TYPE_ID.set(g, g); DETAIL_ID = index(details);
+  for (const t of types) DETAIL_ID.delete(t.name); for (const t of details) if (TYPE_ID.get(t.name) !== undefined && !types.some((x) => x.name === t.name)) TYPE_ID.delete(t.name);
+  DETAIL_ORDER = details.map((t) => t.id); KNOWN = new Set([...TYPE_ID.keys(), ...DETAIL_ID.keys(), '침해', '해외', '미팅']);
+  TYPE_TAGS.splice(0, 99, ...types.filter((t) => !t.off).map((t) => t.id));
+  DETAILS.splice(0, 99, ...groups.map((g) => ({ label: g.label, tags: g.tags.filter((t) => !t.off).map((t) => t.id) })).filter((g) => g.tags.length));
+}
+export const tagSet = () => structuredClone(TAGSET);
+/** 저장할 모양. 기본값과 같으면 null */
+export function packTags(set) {
+  const one = (x) => ({ id: x.id, ...(x.name !== x.id && { name: x.name }), ...(x.off && { off: true }), ...(x.old.length && { old: x.old }), ...(x.custom && x.as && { as: x.as }), ...(Number.isInteger(x.color) && { color: x.color }) });
+  const cfg = { types: set.types.map(one), groups: set.groups.map((g) => ({ label: g.label, tags: g.tags.map(one) })) };
+  const base = { types: BASE_TYPES.map((id) => ({ id })), groups: BASE_GROUPS.map((g) => ({ label: g.label, tags: g.tags.map((id) => ({ id })) })) };
+  return JSON.stringify(cfg) === JSON.stringify(base) ? null : cfg;
+}
+export const tagName = (id) => NAME.get(id) || id;
+export const typeOfTag = (id) => TAG2TYPE[id] || (id ? '기타' : '');
+/** 태그 이름으로 쓸 수 없으면 까닭을 돌려준다 */
+export const badName = (n) => (!n ? '이름을 적어 주세요.' : /[[\]_]|^#/.test(n) ? '[ ] _ 와 맨 앞의 #은 쓸 수 없습니다.' : n.length > 16 ? '16자까지 쓸 수 있습니다.' : statusOf(n) ? '완료·포기·보류를 나타내는 글자라 쓸 수 없습니다.' : CODE.test(n) ? '관리번호와 모양이 같아 쓸 수 없습니다.' : '');
+setTags(null);
 
 // ---------- 상태 ----------
 export const STATUS = {
@@ -70,8 +106,8 @@ export function parseTitle(title) {
     const t = m[1].trim();
     if (n === 0 && statusOf(t)) r.status = statusOf(t);
     else if (!r.staff && !r.typeTag && !r.tags.length && /^[가-힣]{3}$/.test(t) && !KNOWN.has(t)) r.staff = t;
-    else if (!r.typeTag && TAG2TYPE[t]) r.typeTag = t;
-    else if (KNOWN.has(t) || !CODE.test(t)) r.tags.push(t);
+    else if (!r.typeTag && TYPE_ID.has(t)) r.typeTag = TYPE_ID.get(t);
+    else if (KNOWN.has(t) || !CODE.test(t)) r.tags.push(DETAIL_ID.get(t) || t);
     else break;
     rest = rest.slice(m[0].length);
   }
@@ -83,7 +119,7 @@ export function parseTitle(title) {
 export function composeTitle({ status = 'open', staff = '', typeTag = '', tags = [], body = '' }) {
   const known = DETAIL_ORDER.filter((t) => tags.includes(t));
   const extra = tags.filter((t) => !DETAIL_ORDER.includes(t));
-  const list = [STATUS[status].tag, staff, typeTag, ...known, ...extra].filter(Boolean);
+  const list = [STATUS[status].tag, staff, typeTag && tagName(typeTag), ...known.map(tagName), ...extra].filter(Boolean);
   return list.map((t) => `[${t}]`).join('') + body.trim();
 }
 
@@ -140,16 +176,18 @@ export function derive(l) {
     name = name.replace(DUE, '').replace(new RegExp(`\\[(?:${CODE.source})[^\\]]*\\]`, 'g'), '').replace(/\s+/g, ' ').trim() || body;
   }
   const refs = [...body.matchAll(new RegExp(CODE.source, 'g'))].map((m) => m[0]).filter((c) => c !== code);
-  const right = !work ? '' : /\[상표\]/.test(title) ? '상표'
+  const right = !work ? '' : p.tags.includes('상표') || /\[상표\]/.test(title) ? '상표'
     : p.tags.includes('디자인') || /^SD/.test(code) || (type === '검토' && /디자인/.test(name) && !/특허/.test(title)) ? '디자인' : '특허';
   // 배지에 적을 권리. 번호도 없고 제목에도 없는 검토·기타 업무는 아직 정해지지 않은 것으로 보고 비운다(통계는 right를 쓴다)
   const badge = !work || /^(미팅|휴가)$/.test(type) || (/^(검토|기타)$/.test(type) && right === '특허' && !code && !/특허/.test(title)) ? '' : right;
+  // 배지 글자와 색: 이름을 바꿨거나 새로 만든 유형은 그 이름으로 보인다
+  const def = p.typeTag && TAGSET.types.find((t) => t.id === p.typeTag), tl = def && (def.custom || def.name !== def.id) ? def.name : p.typeTag && type === '기타' ? p.typeTag.slice(0, 4) : l.t0 && type === '미팅' ? l.t0 : type;
   const closed = p.status === 'done' || p.status === 'reg' || p.status === 'drop';
   // 완료일: 메모의 마지막 날짜 줄이 일정일 90일 전 ~ 오늘 사이면 그 날짜, 아니면 일정 날짜
   let done = '';
   if (closed) { done = l.s; const d = l.ml && l.ml.d; if (d && d >= add(l.s, -90) && d <= today()) done = d; }
   return {
-    ...l, title, type, ti: typeIndex[type], status: p.status, closed, done, staff: p.staff, typeTag: p.typeTag, tags: p.tags,
+    ...l, title, type, ti: typeIndex[type], tl, tc: def?.color ?? typeIndex[type], status: p.status, closed, done, staff: p.staff, typeTag: p.typeTag, tags: p.tags,
     body: p.body, code, refs, client, name, due: type === '기일' ? l.s : dueOf(body, l.s), right, badge, work,
     abroad: p.tags.some((t) => /^(US|EP|CN|JP|VN|SA|FOA|PCT|해외)$/.test(t)) || /OP/.test(code),
     out: p.tags.includes('외주'),
@@ -300,8 +338,9 @@ export function parseQuick(text, base = today()) {
     r.t0 = `${String(h).padStart(2, '0')}:${String(mi).padStart(2, '0')}`;
   });
   if (!r.t0) {
-    for (const t of [...TYPE_TAGS].sort((a, b) => b.length - a.length)) { const re = new RegExp(`\\s\\[?${t}\\]?\\s`); if (re.test(s)) { r.typeTag = t; s = s.replace(re, ' '); break; } }
-    for (const t of DETAIL_ORDER) { const re = new RegExp(`\\s\\[?${t}\\]?\\s`); if (re.test(s)) { r.tags.push(t); s = s.replace(re, ' '); } }
+    const word = (t) => new RegExp(`\\s\\[?${tagName(t).replace(/[.*+?^${}()|\\/-]/g, '\\$&')}\\]?\\s`);
+    for (const t of [...TYPE_TAGS].sort((a, b) => tagName(b).length - tagName(a).length)) { const re = word(t); if (re.test(s)) { r.typeTag = t; s = s.replace(re, ' '); break; } }
+    for (const t of DETAIL_ORDER) { const re = word(t); if (re.test(s)) { r.tags.push(t); s = s.replace(re, ' '); } }
   }
   r.body = s.trim().replace(/\s+/g, ' ');
   if (r.due) r.body = setDue(r.body, r.due);

@@ -3,7 +3,7 @@ import * as store from './store.js';
 import * as auth from './auth.js';
 import { TZ } from './config.js';
 import { add, today, addMonths, monthStart } from './dates.js';
-import { derive, htmlToText, memoInfo, mergeMemo, appendMemo, appendText, textToHtml, setAliases } from './rules.js';
+import { derive, htmlToText, memoInfo, mergeMemo, appendMemo, appendText, textToHtml, setAliases, setTags } from './rules.js';
 import { ls } from './ui.js';
 
 export const S = {
@@ -46,7 +46,7 @@ export async function load() {
   rebuild();
 }
 export function rebuild() {
-  setAliases(S.set.alias);
+  setAliases(S.set.alias); setTags(S.set.tags);
   S.view = new Map(); for (const [k, l] of S.lite) S.view.set(k, derive(l));
 }
 export async function saveSettings(patch) {

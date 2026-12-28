@@ -1,6 +1,6 @@
 // 업무 지시서: 사건 정보 + 지시사항 + 사건 경과(메모)를 A4 PDF로 만든다. 화면과 무관하고, PDF 도구와 글꼴은 밖에서 받는다.
 import { make, valid, memoDate, dday } from './dates.js';
-import { DAY } from './rules.js';
+import { DAY, tagName } from './rules.js';
 
 const tidy = (s) => String(s || '').replace(/[\u200b-\u200d\ufeff]/g, '').replace(/[\u00a0\u2003\u2002\t]/g, ' ').trimEnd();
 const HEAD = /^(?:20)?(\d{2})\.\s?(\d{1,2})\.\s?(\d{1,2})\.?\s*(\([일월화수목금토]\))?[\s_]*(.*)$/;
@@ -35,7 +35,7 @@ export function caseInfo(v, h) {
   const app = (APP.test(all[0] || '') && all[0]) || filed.at(-1) || v.app || '', before = /^(초안|출원)$/.test(v.type) && !v.closed && app;
   return {
     code: v.code || '', client: (v.body.replace(v.code || '\0', '').replace(/^_+/, '').split('_').slice(0, -1)[0] || v.client || '').trim(), name: v.name || v.title,
-    kind: [v.badge, ACT[v.type] || v.type, ...v.tags.filter((t) => t !== v.right)].filter((x, i, a) => x && a.indexOf(x) === i).join(' · '),
+    kind: [v.badge, ACT[v.type] || v.type, ...v.tags.filter((t) => t !== v.right).map(tagName)].filter((x, i, a) => x && a.indexOf(x) === i).join(' · '),
     appLabel: /^\d{2}OP/.test(v.code || '') && app ? '국내 출원번호' : before ? '앞선 출원번호' : '출원번호', app, applicant: after(/^출원인\s*[:：]\s*/), inventor: after(/^발명자\s*[:：]\s*/), refs: v.refs.filter((r) => r !== v.code).join(', '),
     dueLabel: v.type === '기일' ? '제출기일' : '기한', due: v.type === '기일' ? v.s : v.due || '',
     // 머리말 가운데 절차에 관한 줄만. 개인적인 메모나 명함은 저절로 싣지 않는다

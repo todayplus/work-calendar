@@ -137,6 +137,20 @@ await step('업무 지시서 PDF: 미리보기·저장·문구 복사·메모 �
   await pg.click('dialog [data-log]'); await pg.waitForTimeout(800); assert.match(G.ev.get('eeee1').description, /초안송부<\/p>.*업무지시\(잔디\)<\/p><p[^>]*>@김관리 초안이 컨펌/s); assert.equal(sum('eeee2'), '[完][홍길동][초안]SP26-910_가온테크(김하늘 대표)_시험용 정수 장치');
   await pg.click('dialog [data-close]');
 });
+await step('태그 추가·수정: 새 일정에 쓰이고, 이름을 바꿔도 예전 일정을 알아본다', async () => {
+  const D9 = T.slice(8) > '15' ? plus(-4) : plus(4); put({ id: 'fffa1', summary: '[홍길동][OA검토][침해]다온_예전 이름 일정', ...all(D9) });
+  await pg.click('#pill'); await pg.waitForSelector('.chip:has-text("예전 이름 일정")'); await pg.keyboard.press('n'); await pg.click('#eMan'); await pg.waitForSelector('.tagman');
+  await pg.fill('[data-new="0"]', '[나쁨]'); await pg.click('[data-add="0"]'); await pg.waitForSelector('text=쓸 수 없습니다'); await pg.fill('[data-new="0"]', '연차료'); await pg.press('[data-new="0"]', 'Enter');
+  const nth = await pg.locator('.tagman ul').first().locator('li').count() - 1; await pg.selectOption(`[data-as="${nth}"]`, '등록'); await pg.click('[data-col="연차료"]'); await pg.click('[data-pick="5"]');
+  const rowOf = (v) => pg.evaluate((v) => [...document.querySelectorAll('.tagman [data-name]')].find((x) => x.value === v)?.dataset.name, v);
+  await pg.fill(`[data-name="${await rowOf('OA검토')}"]`, '중간사건검토'); await pg.click(`[data-off="${await rowOf('기술수요조사서')}"]`); await pg.click('[data-found="침해"]'); await pg.fill('[data-new="5"]', '긴급'); await pg.click('[data-add="5"]'); await pg.screenshot({ path: OUT + '/tags.png' });
+  await pg.click('[data-save]'); await pg.waitForSelector('.tagman', { state: 'detached' });
+  assert.equal(await pg.locator('#eType [data-t="기술수요조사서"]').count(), 0); await pg.click('#eType >> text=연차료'); await pg.click('#eTags >> text=긴급'); await pg.fill('#eBody', '다온_새 태그 일정'); await pg.fill('#eS', D9); assert.equal(await pg.textContent('#eOut'), '[홍길동][연차료][긴급]다온_새 태그 일정'); await pg.screenshot({ path: OUT + '/tags-edit.png' }); await pg.click('dialog form .primary'); await pill('동기화됨'); await pg.waitForTimeout(700);
+  assert.ok([...G.ev.values()].some((e) => e.summary === '[홍길동][연차료][긴급]다온_새 태그 일정'));
+  assert.equal(await pg.textContent('.chip:has-text("새 태그 일정") .tag'), '연차료'); assert.equal(await pg.textContent('.chip:has-text("예전 이름 일정") .tag'), '중간사건검토'); assert.equal(sum('fffa1'), '[홍길동][OA검토][침해]다온_예전 이름 일정');
+  await pg.reload(); await pg.waitForSelector('.chip'); assert.equal(await pg.textContent('.chip:has-text("예전 이름 일정") .tag'), '중간사건검토');
+  await pg.keyboard.press('n'); await pg.click('#eMan'); await pg.click('[data-reset]'); await pg.click('[data-reset]'); await pg.waitForSelector('.tagman', { state: 'detached' }); await pg.click('dialog [data-close]'); assert.equal(await pg.textContent('.chip:has-text("예전 이름 일정") .tag'), 'OA검토');
+});
 await step('검색(메모 포함)', async () => { await pg.keyboard.press('/'); await pg.fill('#q', '첨부 급수'); await pg.waitForSelector('#qr .card'); await pg.keyboard.press('Escape'); });
 if (process.argv[2]) {
   await step('실제 자료 숫자 대조', async () => {

@@ -1,6 +1,6 @@
 // 대시보드 탭: 기기에 있는 일정만으로 바로 계산한다(별도 조회 없음).
 import { S, isFar } from './sync.js';
-import { TYPES } from './rules.js';
+import { TYPES, tagName } from './rules.js';
 import { today, add, addMonths, monthStart, monthEnd, weekStart, short, dday, diff, DOW, dow, memoDate } from './dates.js';
 import { $, $$, esc, icon, pref, savePref, toast } from './ui.js';
 import { tag, isOff } from './calendar.js';
@@ -68,7 +68,7 @@ export function render() {
 function summary() {
   const r = range(), c = compute(work(), r), L = [`[${r.name} 업무 현황] ${memoDate(r.a)} ~ ${memoDate(r.b)}`, `완료 ${c.finished.length}건 (특허 ${count(c.finished).특허}, 디자인 ${count(c.finished).디자인})`, ''];
   for (const ty of TYPES) { const l = c.finished.filter((v) => v.type === ty.id).sort((a, b) => a.done.localeCompare(b.done)); if (l.length) { L.push(`■ ${ty.id} ${l.length}건`); for (const v of l) L.push(`- ${[v.code, v.client !== v.name && v.client, v.name].filter(Boolean).join('_')} (${short(v.done)})`); L.push(''); } }
-  const next = c.open.filter((v) => v.s > today() && v.s <= add(today(), 7)); if (next.length) { L.push(`■ 앞으로 7일 예정 ${next.length}건`); for (const v of next.sort((a, b) => a.s.localeCompare(b.s))) L.push(`- ${short(v.s)} [${v.typeTag || v.type}] ${[v.client !== v.name && v.client, v.name].filter(Boolean).join('_')}`); }
+  const next = c.open.filter((v) => v.s > today() && v.s <= add(today(), 7)); if (next.length) { L.push(`■ 앞으로 7일 예정 ${next.length}건`); for (const v of next.sort((a, b) => a.s.localeCompare(b.s))) L.push(`- ${short(v.s)} [${tagName(v.typeTag || v.type)}] ${[v.client !== v.name && v.client, v.name].filter(Boolean).join('_')}`); }
   return L.join('\n').trim();
 }
 export function bind() {
