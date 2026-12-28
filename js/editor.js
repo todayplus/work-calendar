@@ -1,5 +1,5 @@
 // 일정 상세·작성·일괄 넘기기·검색·목록·설정 대화상자
-import { S, create, update, remove, unremove, canEdit, calOf, saveSettings, changeCalendars, failedOps, pendingOps, resolveOp, connect, sync, resetLocal, fetchCalendars } from './sync.js';
+import { S, create, update, remove, unremove, canEdit, canTick, calOf, saveSettings, changeCalendars, failedOps, pendingOps, resolveOp, connect, sync, resetLocal, fetchCalendars } from './sync.js';
 import * as auth from './auth.js';
 import { APP_VERSION } from './config.js';
 import * as R from './rules.js';
@@ -15,8 +15,8 @@ const nm = (v) => (v.client && v.client !== v.name ? v.client + ' ' : '') + v.na
 const cut = (s, n = 26) => (s.length > n ? s.slice(0, n) + '…' : s);
 
 export function toggleDone(k) {
-  const v = S.view.get(k); if (!v) return;
-  const to = v.closed ? 'open' : v.type === '등록' ? 'reg' : 'done';
+  const v = S.view.get(k); if (!v || !canTick(v.cal)) return;
+  const to = v.closed ? 'open' : v.type === '등록' && v.cal === S.set.work ? 'reg' : 'done';
   const back = update(k, { summary: R.setStatus(v.summary, to) });
   undoable(`${to === 'open' ? '진행으로 되돌렸습니다' : '완료했습니다'}: ${cut(nm(v))}`, [[k, back]]);
 }
@@ -40,7 +40,7 @@ export function openDetail(k) {
       <h2>${esc(v.work ? v.name : v.title)}</h2>
       <p class="sub">${[v.client !== v.name && v.client, v.code, v.app].filter(Boolean).map(esc).join(' · ')}</p>
       <p class="when">${ko(v.s)}${v.e !== v.s ? ' ~ ' + ko(v.e) : ''}${v.t0 ? ` ${v.t0}~${v.t1}` : ''}${v.loc ? ` · ${esc(v.loc)}` : ''}${v.due && v.type !== '기일' ? ` · 기한 ${ko(v.due)} <b class="due${!v.closed && diff(today(), v.due) <= 7 ? ' hot' : ''}">${dday(v.due)}</b>` : v.type === '기일' && !v.closed ? ` <b class="due${diff(today(), v.s) <= 7 ? ' hot' : ''}">${dday(v.s)}</b>` : ''}</p>
-      ${can && own ? `<div class="seg" role="group" aria-label="상태">${Object.entries(R.STATUS).filter(([s]) => v.work || s === 'open' || s === 'done').map(([s, x]) => `<button type="button" data-st="${s}" aria-pressed="${v.status === s}">${x.label}</button>`).join('')}</div>` : ''}
+      ${canTick(v.cal) ? `<div class="seg" role="group" aria-label="상태">${Object.entries(R.STATUS).filter(([s]) => (own && v.work) || s === 'open' || s === 'done').map(([s, x]) => `<button type="button" data-st="${s}" aria-pressed="${v.status === s}">${x.label}</button>`).join('')}</div>` : ''}
       ${can ? `<div class="row move"><span>날짜 옮기기</span><button type="button" data-mv="${today()}">오늘</button><button type="button" data-mv="${add(today(), 1)}">내일</button><button type="button" data-mv="${nextWork(today())}">다음 근무일</button><button type="button" data-mv="${add(v.s, 7)}">1주 뒤</button><input type="date" data-mvd value="${v.s}" aria-label="날짜 고르기"></div>` : ''}
       ${can && own ? `<section class="log"><h3>경과 기록</h3><div class="chips">${(R.PHRASES[v.type] || []).map((p) => `<button type="button" data-ph="${esc(p)}">${esc(p)}</button>`).join('')}</div>
         <div class="row"><input type="date" id="logD" value="${date}" aria-label="경과 날짜"><input id="logT" placeholder="예: 초안송부" aria-label="경과 내용"></div>

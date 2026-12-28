@@ -19,6 +19,12 @@ if (chan) chan.onmessage = () => load().then(() => emit());
 const keyOf = (cal, id) => `${cal}|${id}`;
 export const calOf = (id) => S.cals.find((c) => c.id === id);
 export const canEdit = (cal) => S.demo || ['owner', 'writer'].includes(calOf(cal)?.role);
+// 완료 표시: 업무 캘린더와 내 캘린더(계정의 기본 캘린더, 업무 캘린더와 같은 이름으로 시작하는 것)만. 다른 사람 캘린더의 제목은 건드리지 않는다.
+export const canTick = (cal) => {
+  if (!canEdit(cal)) return false; if (S.demo || cal === S.set.work) return true;
+  const c = calOf(cal), me = calOf(S.set.work)?.name.match(/^[^_\s]+_/)?.[0];
+  return !c.holiday && c.role === 'owner' && (cal === ls.get('wc:account') || (!!me && c.name.startsWith(me)));
+};
 export const pendingOps = () => S.ops.filter((o) => !o.err);
 export const failedOps = () => S.ops.filter((o) => o.err);
 

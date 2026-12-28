@@ -28,7 +28,7 @@ await ctx.route('https://www.googleapis.com/calendar/v3/**', async (r) => {
   const q = r.request(), u = new URL(q.url()), p = decodeURIComponent(u.pathname.replace('/calendar/v3/', '')).split('/'), J = (s, x) => r.fulfill({ status: s, contentType: 'application/json', body: JSON.stringify(x ?? {}), headers: { 'access-control-allow-origin': '*' } });
   if (G.down) return r.abort(); if (G.expire) return J(401, { error: { message: 'expired' } });
   const body = q.postData() ? JSON.parse(q.postData()) : null; if (q.method() !== 'GET') G.log.push([q.method(), p[3] || '', body]);
-  if (p[0] === 'users') return J(200, { items: [{ id: 'me@x', summary: 'me@x', primary: true, accessRole: 'owner' }, { id: WORK, summary: '홍길동_일정', accessRole: 'owner', backgroundColor: '#24c' }, { id: HOL, summary: '대한민국의 휴일', accessRole: 'reader' }] });
+  if (p[0] === 'users') return J(200, { items: [{ id: 'me@x', summary: 'me@x', primary: true, accessRole: 'owner' }, { id: WORK, summary: '홍길동_일정', accessRole: 'owner', backgroundColor: '#24c' }, { id: 'peer@x', summary: '김동료_일정', accessRole: 'owner' }, { id: HOL, summary: '대한민국의 휴일', accessRole: 'reader' }] });
   const out = ({ rev, cal, ...g }) => g;
   if (q.method() === 'GET' && !p[3]) {
     const since = u.searchParams.get('syncToken'), l = [...G.ev.values()].filter((e) => e.cal === p[1] && (since ? e.rev > +since : e.status !== 'cancelled')), at = +(u.searchParams.get('pageToken') || 0), page = l.slice(at, at + 100);
@@ -100,6 +100,27 @@ await step('주간업무보고서: 미리보기·고치기·줄 빼기·저장·
   const prev = process.env.PREV ? readFileSync(process.env.PREV, 'utf8') : html.replace('</tbody></table></div>', '<tr><td class="cat" rowspan="1">초안작성예정</td><td></td><td>옛고객</td><td>캘린더에 없는 아이템</td><td></td><td></td><td></td><td></td></tr></tbody></table></div>');
   const [fc] = await Promise.all([pg.waitForEvent('filechooser'), pg.click('[data-prev]')]); await fc.setFiles({ name: 'p.html', mimeType: 'text/html', buffer: Buffer.from(prev) }); await f.locator('tr.old').first().waitFor(); await pg.waitForTimeout(300); console.log('  ', await pg.textContent('#wC li')); await pg.screenshot({ path: OUT + '/weekly.png' });
   await pg.click('.wide-dlg [data-close]'); await pg.click('[data-tab=cal]');
+});
+await step('일정마다 완료 단추: 달력 칸에서 바로, 개인 캘린더 포함, 동료 캘린더 제외', async () => {
+  const D = T.slice(8) > '15' ? plus(-6) : plus(6);
+  await pg.click('[data-tab=cal]'); await pg.click('.seg [data-view=month]'); put({ id: 'ddddd1', cal: 'me@x', summary: '치과 예약', ...all(D) }); put({ id: 'ddddd2', cal: 'peer@x', summary: '[김동료][초안]동료 일', ...all(D) }); put({ id: 'ddddd3', summary: '[홍길동][출원]다온_단추 시험', ...all(D) });
+  put({ id: 'ddddd4', summary: '시간표 시험', start: { dateTime: T + 'T10:00:00+09:00' }, end: { dateTime: T + 'T10:30:00+09:00' } });
+  await S(`(m)=>m.changeCalendars({ work: '${WORK}', show: ['me@x', 'peer@x', '${HOL}'] })`); await pg.waitForSelector('.chip:has-text("치과 예약")'); await pill('동기화됨');
+  const chipOf = (t) => pg.locator('.month .chip', { hasText: t }).first(), line = (t) => chipOf(t).locator('.chipmain>span').evaluate((x) => getComputedStyle(x).textDecorationLine);
+  assert.equal(await chipOf('동료 일').locator('.tick').count(), 0); assert.equal(await line('치과 예약'), 'none');
+  const order = () => pg.evaluate((d) => [...document.querySelectorAll(`.cell[data-d="${d}"] .chip`)].map((x) => x.dataset.k), D), before = await order();
+  for (const [t, id, was] of [['치과 예약', 'ddddd1', '치과 예약'], ['단추 시험', 'ddddd3', '[홍길동][출원]다온_단추 시험']]) {
+    await chipOf(t).locator('.tick').click(); await pg.waitForTimeout(700); assert.equal(sum(id), '[完]' + was); assert.deepEqual(Object.keys(G.log.at(-1)[2]), ['summary']);
+    assert.equal(await line(t), 'line-through'); assert.equal(await pg.locator('dialog[open]').count(), 0);
+  }
+  assert.deepEqual(await order(), before, '누른 일정이 제자리에 있다'); await pg.screenshot({ path: OUT + '/tick-month.png' });
+  await chipOf('치과 예약').locator('.tick').click(); await pg.waitForTimeout(700); assert.equal(sum('ddddd1'), '치과 예약'); assert.equal(await line('치과 예약'), 'none');
+  G.ev.get('ddddd1').summary = '[完]치과 예약'; G.ev.get('ddddd1').rev = ++G.rev; await pg.click('#pill'); await pg.waitForTimeout(700); assert.equal(await line('치과 예약'), 'line-through'); // 구글에서 붙인 [完]도 선으로
+  G.down = true; await chipOf('단추 시험').locator('.tick').click(); await pg.waitForTimeout(500); assert.equal(await line('단추 시험'), 'none'); assert.equal(sum('ddddd3'), '[完][홍길동][출원]다온_단추 시험'); G.down = false; await S('(m)=>m.sync()'); await pg.waitForTimeout(700); assert.equal(sum('ddddd3'), '[홍길동][출원]다온_단추 시험');
+  await chipOf('치과 예약').locator('.chipmain').click(); await pg.waitForSelector('dialog.detail [data-st=open]'); assert.equal(await pg.locator('dialog.detail [data-st]').count(), 2); await pg.click('dialog [data-close]');
+  await pg.click('.seg [data-view=week]'); await pg.waitForSelector('.week .chip .tick'); await pg.screenshot({ path: OUT + '/tick-week.png' });
+  await pg.click('.seg [data-view=day]'); await pg.click('[data-go="0"]'); await pg.click('.slot:has-text("시간표 시험") .tick'); await pg.waitForTimeout(700); assert.equal(sum('ddddd4'), '[完]시간표 시험'); assert.equal(await pg.locator('.slot:has-text("시간표 시험") .slotmain>span').evaluate((x) => getComputedStyle(x).textDecorationLine), 'line-through'); await pg.screenshot({ path: OUT + '/tick-day.png' });
+  await pg.click('.seg [data-view=month]');
 });
 await step('검색(메모 포함)', async () => { await pg.keyboard.press('/'); await pg.fill('#q', '첨부 급수'); await pg.waitForSelector('#qr .card'); await pg.keyboard.press('Escape'); });
 if (process.argv[2]) {

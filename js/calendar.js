@@ -1,5 +1,5 @@
 // 캘린더 탭: 월·주·일·목록
-import { S, canEdit, calOf } from './sync.js';
+import { S, canEdit, canTick, calOf } from './sync.js';
 import { TYPES } from './rules.js';
 import { DOW, today, add, addMonths, dow, weekStart, monthStart, monthEnd, ko, short, dday, diff, nowTime } from './dates.js';
 import { $, $$, esc, icon, pref, savePref, toast } from './ui.js';
@@ -10,7 +10,8 @@ const VIEWS = [['month', '월'], ['week', '주'], ['day', '일'], ['list', '목�
 
 /** 거르기 조건에 맞는지 */
 export const pass = (v) => (!pref.types.length || pref.types.includes(v.type)) && (!pref.right || v.right === pref.right || !v.work) && !(pref.doneMode === 'hide' && v.closed);
-const rank = (v) => (v.closed ? 100 : 0) + (v.type === '기일' ? 0 : v.t0 ? 1 : 2 + v.ti);
+const held = new Map(); // 방금 누른 일정은 다른 날로 넘어가기 전까지 제자리에 둔다(+n 안으로 숨지 않게)
+const rank = (v) => ((held.get(v.k) ?? v.closed) ? 100 : 0) + (v.type === '기일' ? 0 : v.t0 ? 1 : 2 + v.ti);
 export const order = (a, b) => rank(a) - rank(b) || (a.t0 || '').localeCompare(b.t0 || '') || a.title.localeCompare(b.title, 'ko');
 
 export function index() {
@@ -32,13 +33,14 @@ const mark = (v) => (v.color && !(v.type === '기일' && v.color === '11') && !(
 const own = (v) => v.cal === S.set.work;
 export const tag = (v) => `<b class="tag t${own(v) ? v.ti : 'x'}">${esc(own(v) ? (v.typeTag && v.type === '기타' ? v.typeTag.slice(0, 4) : v.t0 && v.type === '미팅' ? v.t0 : v.type) : calOf(v.cal)?.name.replace(/_?일정$/, '') || '일정')}</b>`;
 export const label = (v) => (pref.raw ? v.title : v.work ? (v.client && v.client !== v.name ? v.client + ' ' : '') + v.name : v.title.replace(/^\[[完완]\]\s*/, ''));
-const chip = (v) => `<button type="button" class="chip${v.closed ? ' done' : ''}" data-k="${esc(v.k)}"${canEdit(v.cal) ? ' draggable="true"' : ''} title="${esc(v.title)}">${tag(v)}<span>${esc(label(v))}</span>${mark(v)}</button>`;
+const tick = (v, cls = '') => (canTick(v.cal) ? `<button type="button" class="tick${cls}" data-tick="${esc(v.k)}" aria-pressed="${v.closed}" title="${v.closed ? '완료 취소' : '완료'}" aria-label="${v.closed ? '완료 취소' : '완료'}: ${esc(label(v))}">${icon('check')}</button>` : '');
+const chip = (v) => `<div class="chip${v.closed ? ' done' : ''}" data-k="${esc(v.k)}"${canEdit(v.cal) ? ' draggable="true"' : ''} title="${esc(v.title)}">${tick(v, ' sm')}<button type="button" class="chipmain" data-k="${esc(v.k)}">${tag(v)}<span>${esc(label(v))}</span>${mark(v)}</button></div>`;
 
 export function card(v, { date = false } = {}) {
   const late = !v.closed && v.type !== '기일' && v.due && v.due < v.s;
   const meta = [date ? short(v.s) : '', v.t0 ? `${v.t0}~${v.t1}` : '', v.code, v.tags.filter((t) => t !== v.right).join(' · '), v.loc].filter(Boolean).map(esc).join('<i>·</i>');
   return `<article class="card${v.closed ? ' done' : ''}" data-k="${esc(v.k)}">
-    ${canEdit(v.cal) && own(v) ? `<button type="button" class="tick" data-tick="${esc(v.k)}" aria-pressed="${v.closed}" aria-label="${v.closed ? '완료 취소' : '완료'}">${icon('check')}</button>` : '<span class="tick off"></span>'}
+    ${tick(v) || '<span class="tick off"></span>'}
     <button type="button" class="cardmain" data-k="${esc(v.k)}">
       <span class="r1">${tag(v)}${v.right && v.right !== '특허' ? `<em class="right">${v.right}</em>` : ''}${v.client && v.client !== v.name && !pref.raw ? `<strong>${esc(v.client)}</strong>` : ''}${mark(v)}${v.due && !v.closed ? `<span class="due${diff(today(), v.due) <= 7 ? ' hot' : ''}">${dday(v.due)}</span>` : ''}</span>
       <span class="r2">${esc(pref.raw ? v.title : v.work ? v.name : v.title)}</span>
@@ -94,7 +96,7 @@ function day(root) {
   const now = nowTime(), y = (t) => ((min(t) - hrs[0] * 60) / 60) * 48;
   root.innerHTML = `<div class="day"><div class="dayall">${dayPanel(st.day).replace(/<div class="cards">[\s\S]*$/, '')}<div class="cards">${rest.map((v) => card(v)).join('') || '<p class="empty">종일 일정이 없습니다.</p>'}</div></div>
     <div class="hours" style="height:${(hrs[1] - hrs[0]) * 48}px">${Array.from({ length: hrs[1] - hrs[0] }, (_, i) => `<button type="button" class="hr" data-hour="${String(hrs[0] + i).padStart(2, '0')}:00" aria-label="${hrs[0] + i}시에 추가"><span>${hrs[0] + i}시</span></button>`).join('')}
-    ${timed.map((v) => `<button type="button" class="slot${v.closed ? ' done' : ''}" data-k="${esc(v.k)}" style="top:${y(v.t0)}px;height:${Math.max(24, y(v.t1) - y(v.t0) - 2)}px;left:calc(52px + (100% - 56px) * ${v.lane / lanes.length});width:calc((100% - 60px) / ${lanes.length})"><b>${v.t0}</b> ${esc(label(v))}${v.loc ? `<small>${esc(v.loc)}</small>` : ''}</button>`).join('')}
+    ${timed.map((v) => `<div class="slot${v.closed ? ' done' : ''}" style="top:${y(v.t0)}px;height:${Math.max(24, y(v.t1) - y(v.t0) - 2)}px;left:calc(52px + (100% - 56px) * ${v.lane / lanes.length});width:calc((100% - 60px) / ${lanes.length})">${tick(v, ' sm')}<button type="button" class="slotmain" data-k="${esc(v.k)}"><b>${v.t0}</b> <span>${esc(label(v))}</span>${v.loc ? `<small>${esc(v.loc)}</small>` : ''}</button></div>`).join('')}
     ${st.day === today() && +now.slice(0, 2) >= hrs[0] && +now.slice(0, 2) < hrs[1] ? `<div class="now" style="top:${y(now)}px"></div>` : ''}</div></div>`;
 }
 let listTo = 45;
@@ -118,6 +120,7 @@ function reveal() {
 
 export function render() {
   const root = $('#cal'); if (root.hidden) return;
+  if (aim && held.size) { held.clear(); index(); }
   if (!$('.stage', root)) root.innerHTML = '<div class="bar"></div><div class="body"><div class="stage"></div><aside class="side"></aside></div>';
   const od = overdue().length, f = pref.types.length + (pref.right ? 1 : 0) + (pref.doneMode === 'hide' ? 1 : 0);
   $('.bar', root).innerHTML = `<div class="nav"><button type="button" class="iconbtn" data-go="-1" aria-label="이전">${icon('left')}</button><button type="button" data-go="0">오늘</button><button type="button" class="iconbtn" data-go="1" aria-label="다음">${icon('right')}</button></div>
@@ -167,8 +170,8 @@ export function bind() {
   const root = $('#cal');
   root.addEventListener('click', (e) => {
     const b = e.target.closest('button,.cell'); if (!b) return; const x = b.dataset;
-    if (x.tick) return toggleDone(x.tick);
-    if (x.k) { if (root.dataset.view === 'month' && innerWidth < 760 && b.classList.contains('chip')) return select(b.closest('.cell').dataset.d); return openDetail(x.k); }
+    if (x.tick) { const v = S.view.get(x.tick); if (v && !held.has(v.k)) held.set(v.k, v.closed); return toggleDone(x.tick); }
+    if (x.k) { if (root.dataset.view === 'month' && innerWidth < 760 && b.classList.contains('chipmain')) return select(b.closest('.cell').dataset.d); return openDetail(x.k); }
     if (x.go !== undefined) return go(+x.go);
     if (x.view) { savePref({ view: x.view }); aim = true; return render(); }
     if (x.roll) return openRoll(x.roll);
