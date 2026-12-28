@@ -43,6 +43,7 @@
 ## 저장과 동기화
 
 - 고친 내용은 기기에 먼저 저장하고 곧바로 구글로 보냅니다. 인터넷이 없거나 로그인이 끊기면 쌓아 두었다가 이어서 보냅니다.
+- 일정 상세의 **업무 지시서 PDF**: 사건 정보, 지시사항, 메모의 경과를 A4 PDF로 만듭니다. 저장·공유, 메신저에 붙일 문구 복사, 메모에 `업무지시(잔디)` 기록까지 됩니다. PDF는 기기 안에서 만들며 밖으로 보내지 않습니다.
 - 검색 기간은 작년부터·3년·5년·전체·직접 지정 중에서 고릅니다. 작년 이전 일정은 고를 때 구글에서 불러와 앱을 닫을 때까지만 두며, 밀린 일·대시보드·주간보고서에는 넣지 않습니다. 달력에서 그 달을 열어도 불러옵니다.
 - 처음에만 작년 1월부터 내년 12월까지 받고, 이후에는 바뀐 것만 받습니다(열려 있는 동안 3분마다, 화면으로 돌아올 때).
 - 다른 곳에서 같은 제목이나 메모를 먼저 고쳤으면 덮어쓰지 않고 '확인 n건'으로 묻습니다.
@@ -56,4 +57,4 @@
 ## 고칠 때
 
 - 버전: `js/config.js`의 `APP_VERSION`과 `sw.js`의 `VERSION`을 같은 값으로 올려야 새 파일이 퍼집니다.
-- 시험: `node tests/rules.test.mjs`, `node tests/oa.test.mjs`, `node tests/weekly.test.mjs`, `PLAYWRIGHT=<playwright 경로> node tests/e2e.mjs`(가짜 구글 서버 사용)
+- 시험: `node tests/rules.test.mjs`, `node tests/oa.test.mjs`, `node tests/weekly.test.mjs`, `node tests/order.test.mjs`, `PLAYWRIGHT=<playwright 경로> node tests/e2e.mjs`(가짜 구글 서버 사용)

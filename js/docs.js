@@ -1,10 +1,11 @@
 // 의견제출통지서 등록 창과 주간업무보고서 창(쓸 때만 불러온다)
-import { S, create, remove, isFar } from './sync.js';
+import { S, create, remove, update, canEdit, isFar } from './sync.js';
 import * as R from './rules.js';
 import * as O from './oa.js';
 import * as W from './weekly.js';
+import * as D from './order.js';
 import { today, add, short, dday, valid } from './dates.js';
-import { $, $$, esc, icon, dialog, toast } from './ui.js';
+import { $, $$, esc, icon, dialog, toast, pref, savePref } from './ui.js';
 import { nextWork, tag } from './calendar.js';
 import { myTag, relogin, openDetail } from './editor.js';
 
@@ -96,4 +97,68 @@ export function weekly() {
     if ('print' in x) { const p = Object.assign(document.createElement('iframe'), { style: 'position:fixed;width:0;height:0;border:0' }); p.srcdoc = W.toHtml(r, { toolbar: false }); p.onload = () => { p.contentWindow.focus(); p.contentWindow.print(); setTimeout(() => p.remove(), 60000); }; document.body.append(p); }
   });
   build();
+}
+
+// ---------- 업무 지시서 PDF ----------
+let kit = null; // PDF 도구와 글꼴(약 10MB)은 처음 쓸 때 한 번 받아 둔다
+const loadKit = () => kit ||= (async () => {
+  const at = (n) => new URL(`../vendor/pdfmake/${n}`, import.meta.url).href, get = async (n) => { const r = await fetch(at(n)); if (!r.ok) throw new Error(`${n} (${r.status})`); return new Uint8Array(await r.arrayBuffer()); };
+  const [m, regular, bold, wasm] = await Promise.all([import('../vendor/pdfmake/pdfmake.mjs'), get('NotoSansKR-Regular.ttf'), get('NotoSansKR-Bold.ttf'), get('harfbuzz-subset.wasm')]);
+  return { ...m, regular, bold, subset: await D.subsetter(wasm) };
+})().catch((e) => { kit = null; throw e; });
+
+export function order(k) {
+  const v = S.view.get(k); if (!v) return;
+  const kin = v.code ? [...S.view.values()].filter((x) => x.k !== k && x.cal === v.cal && x.work && (x.code === v.code || x.refs.includes(v.code) || v.refs.includes(x.code))).sort((a, b) => a.s.localeCompare(b.s)) : [];
+  const h = D.mergeHistory([S.memos.get(k) || '', ...kin.map((x) => S.memos.get(x.k) || '')]), info = D.caseInfo(v, h), quick = D.orders(v, info), off = new Set();
+  const f = { date: today(), to: pref.orderTo ?? '관리팀', from: pref.orderFrom ?? myTag(), by: '', text: '', info, body: pref.orderBody ?? true };
+  const FIELDS = [['code', '관리번호'], ['name', '건명'], ['client', '고객사'], ['kind', '구분'], ['app', info.appLabel], ['due', info.dueLabel], ['applicant', '출원인'], ['inventor', '발명자'], ['refs', '이전 번호'], ['memo', '참고']];
+  const d = dialog(`<header><h2>업무 지시서 PDF</h2><button type="button" class="iconbtn" data-close aria-label="닫기">${icon('x')}</button></header>
+    <div class="ord"><div class="ordform">
+      <div class="two"><label class="fld"><span>수신</span><input data-p="to" value="${esc(f.to)}"></label><label class="fld"><span>발신</span><input data-p="from" value="${esc(f.from)}"></label></div>
+      <label class="fld"><span>지시사항</span><textarea data-p="text" rows="6" placeholder="아래 문구를 누르거나 직접 적으세요. 비워 두면 사건 경과만 담깁니다."></textarea></label>
+      <div class="chips">${quick.map(([n], i) => `<button type="button" data-q="${i}">${esc(n)}</button>`).join('')}</div>
+      <label class="fld"><span>처리 기한</span><input type="date" data-p="by"></label>
+      <details><summary>사건 정보 고치기</summary>${FIELDS.map(([n, t]) => `<label class="fld"><span>${t}</span><input ${n === 'due' ? 'type="date" ' : ''}data-i="${n}" value="${esc(info[n])}"></label>`).join('')}</details>
+      <div class="ordhist"><h3>사건 경과 <small id="oN"></small></h3><div class="row"><label class="check"><input type="checkbox" data-body${f.body ? ' checked' : ''}> 메일·내용까지 넣기</label><span class="grow"></span><button type="button" class="textbtn" data-all="1">모두</button><button type="button" class="textbtn" data-all="">해제</button></div>
+      ${h.items.map((i, n) => `<label class="check"><input type="checkbox" data-n="${n}" checked><span><b>${esc(R.logLine(i.d, ''))}</b> ${esc(i.title || '(내용 없음)')}${i.body.length ? ` <small>${i.body.filter(Boolean).length}줄</small>` : ''}</span></label>`).join('') || '<p class="empty">메모에 날짜로 시작하는 경과가 없습니다.</p>'}</div>
+    </div><div class="ordview" id="oV" aria-label="미리보기"><p class="empty">미리보기를 준비하는 중입니다. 처음 한 번은 글꼴을 받느라 조금 걸립니다.</p></div></div>
+    <footer>${canEdit(v.cal) ? '<button type="button" data-log title="메모에 업무지시(잔디)로 남깁니다">메모에 기록</button>' : ''}<span class="grow"></span><button type="button" data-msg>문구 복사</button><button type="button" data-send hidden>공유</button><button type="button" class="primary" data-make>PDF 저장</button></footer>`, 'wide-dlg');
+  const made = () => ({ ...f, items: h.items.filter((_, n) => !off.has(n)) });
+  let turn = 0, last = null, t = 0;
+  const build = async () => { const o = made(), key = JSON.stringify(o); if (last?.key === key) return last; const r = await D.toPdf(await loadKit(), o); return (last = { key, ...r, file: new File([r.bytes], D.fileName(o) + '.pdf', { type: 'application/pdf' }) }); };
+  const paint = async () => {
+    const me = ++turn, box = $('#oV', d); $('#oN', d).textContent = h.items.length ? `${h.items.length - off.size}/${h.items.length}건` : '';
+    try {
+      const r = await build(); if (me !== turn || !d.isConnected) return;
+      const lib = await import('../vendor/pdfjs/pdf.min.mjs'); lib.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdfjs/pdf.worker.min.mjs', import.meta.url).href;
+      const pdf = await lib.getDocument({ data: r.bytes.slice(), isEvalSupported: false }).promise, list = [], w = Math.min(box.clientWidth - 24, 760), dpr = Math.min(devicePixelRatio || 1, 2);
+      for (let i = 1; i <= Math.min(pdf.numPages, 12); i++) { const p = await pdf.getPage(i), s = w / p.getViewport({ scale: 1 }).width, vp = p.getViewport({ scale: s * dpr }), c = Object.assign(document.createElement('canvas'), { width: vp.width, height: vp.height }); c.style.width = w + 'px'; c.setAttribute('role', 'img'); c.setAttribute('aria-label', `${i}쪽`); await p.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise; if (me !== turn || !d.isConnected) return pdf.destroy(); list.push(c); }
+      const y = box.scrollTop; box.replaceChildren(...list); if (pdf.numPages > 12) box.append(Object.assign(document.createElement('p'), { className: 'empty', textContent: `나머지 ${pdf.numPages - 12}쪽은 PDF에서 보입니다.` })); box.scrollTop = y; box.dataset.pages = pdf.numPages; pdf.destroy();
+    } catch (e) { if (me === turn && d.isConnected) box.innerHTML = `<p class="empty">${navigator.onLine === false ? '처음 한 번은 인터넷 연결이 필요합니다.' : `PDF를 만들지 못했습니다: ${esc(e.message)}`}</p>`; }
+  };
+  const later = () => { clearTimeout(t); t = setTimeout(paint, 450); };
+  const box = $('.ordform', d);
+  box.addEventListener('input', (e) => {
+    const x = e.target.dataset;
+    if (x.p) { if (e.target.type !== 'date' || !e.target.value || valid(e.target.value)) f[x.p] = e.target.value; if (x.p === 'to') savePref({ orderTo: f.to }); if (x.p === 'from') savePref({ orderFrom: f.from }); if (x.p === 'text') d.dataset.dirty = 1; }
+    else if (x.i) info[x.i] = e.target.value.trim(); else if (x.n) { if (e.target.checked) off.delete(+x.n); else off.add(+x.n); } else if ('body' in x) { f.body = e.target.checked; savePref({ orderBody: f.body }); }
+    later();
+  });
+  const ready = (b, run) => async () => { b.disabled = true; try { await run(await build()); } catch (e) { if (e.name !== 'AbortError') toast(`PDF를 만들지 못했습니다: ${e.message}`); } finally { b.disabled = false; } };
+  try { $('[data-send]', d).hidden = !navigator.canShare?.({ files: [new File(['x'], 'a.pdf', { type: 'application/pdf' })] }); } catch { /* 공유 미지원 */ }
+  d.addEventListener('click', (e) => {
+    const b = e.target.closest('button'); if (!b) return; const x = b.dataset, ta = $('[data-p=text]', d);
+    if (x.q) { ta.value = (ta.value.trim() ? ta.value.trimEnd() + '\n' : '') + quick[+x.q][1]; f.text = ta.value; d.dataset.dirty = 1; ta.focus(); later(); }
+    else if ('all' in x) { off.clear(); if (!x.all) h.items.forEach((_, n) => off.add(n)); $$('[data-n]', d).forEach((c) => { c.checked = !!x.all; }); later(); }
+    else if ('msg' in x) navigator.clipboard.writeText(D.message(made())).then(() => toast('지시 문구를 복사했습니다. 메신저에 붙여 넣으세요.'), () => toast('복사하지 못했습니다.'));
+    else if ('make' in x) ready(b, (r) => { const u = URL.createObjectURL(r.file); Object.assign(document.createElement('a'), { href: u, download: r.file.name }).click(); setTimeout(() => URL.revokeObjectURL(u), 9000); delete d.dataset.dirty; toast(document.documentElement.dataset.demo ? '미리보기 화면에서는 파일이 저장되지 않습니다. 실제 앱에서 저장하세요.' : `${r.file.name}로 저장했습니다`, '', null, 6000); })();
+    else if ('send' in x) ready(b, async (r) => { await navigator.share({ files: [r.file], title: r.file.name }); delete d.dataset.dirty; })();
+    else if ('log' in x) {
+      const s = f.text.trim(); if (!s) { ta.focus(); return toast('기록할 지시사항을 적어 주세요.'); }
+      const back = update(k, {}, { append: [R.logLine(today(), '업무지시(잔디)'), ...(f.to ? [`@${f.to.replace(/^@/, '')} ${s.split('\n')[0]}`, ...s.split('\n').slice(1)] : s.split('\n')), ...(f.by ? [`처리 기한: ${R.logLine(f.by, '')}`] : [])] });
+      if (back) { b.disabled = true; delete d.dataset.dirty; relogin(); toast('메모에 지시 내용을 남겼습니다', '실행취소', () => { update(k, back.patch, back.memo); b.disabled = false; }); }
+    }
+  });
+  paint();
 }

@@ -42,6 +42,7 @@ export function openDetail(k) {
       <p class="when">${v.s.slice(0, 4) !== today().slice(0, 4) ? `${v.s.slice(0, 4)}년 ` : ''}${ko(v.s)}${v.e !== v.s ? ' ~ ' + ko(v.e) : ''}${v.t0 ? ` ${v.t0}~${v.t1}` : ''}${v.loc ? ` · ${esc(v.loc)}` : ''}${v.due && v.type !== '기일' ? ` · 기한 ${ko(v.due)} <b class="due${!v.closed && diff(today(), v.due) <= 7 ? ' hot' : ''}">${dday(v.due)}</b>` : v.type === '기일' && !v.closed ? ` <b class="due${diff(today(), v.s) <= 7 ? ' hot' : ''}">${dday(v.s)}</b>` : ''}</p>
       ${canTick(v.cal) ? `<div class="seg" role="group" aria-label="상태">${Object.entries(R.STATUS).filter(([s]) => (own && v.work) || s === 'open' || s === 'done').map(([s, x]) => `<button type="button" data-st="${s}" aria-pressed="${v.status === s}">${x.label}</button>`).join('')}</div>` : ''}
       ${can ? `<div class="row move"><span>날짜 옮기기</span><button type="button" data-mv="${today()}">오늘</button><button type="button" data-mv="${add(today(), 1)}">내일</button><button type="button" data-mv="${nextWork(today())}">다음 근무일</button><button type="button" data-mv="${add(v.s, 7)}">1주 뒤</button><input type="date" data-mvd value="${v.s}" aria-label="날짜 고르기"></div>` : ''}
+      ${own && v.work ? `<div class="row" style="margin-top:8px"><button type="button" data-order>${icon('doc')}업무 지시서 PDF</button></div>` : ''}
       ${can && own ? `<section class="log"><h3>경과 기록</h3><div class="chips">${(R.PHRASES[v.type] || []).map((p) => `<button type="button" data-ph="${esc(p)}">${esc(p)}</button>`).join('')}</div>
         <div class="row"><input type="date" id="logD" value="${date}" aria-label="경과 날짜"><input id="logT" placeholder="예: 초안송부" aria-label="경과 내용"></div>
         <div class="row end"><button type="button" data-log="">메모에 기록</button>${v.closed ? '' : `<button type="button" class="primary" data-log="done">기록하고 완료</button>`}</div></section>` : ''}
@@ -64,7 +65,8 @@ export function openDetail(k) {
       const t = $('#logT', d).value.trim(); if (!t && !x.log) { $('#logT', d).focus(); return toast('기록할 내용을 적어 주세요.'); }
       const back = update(k, x.log ? { summary: R.setStatus(v.summary, v.type === '등록' ? 'reg' : 'done') } : {}, t ? { append: [R.logLine(date, t)] } : undefined);
       if (back) undoable(x.log ? `완료했습니다: ${cut(nm(v))}` : '메모에 기록했습니다', [[k, back]]); draw();
-    } else if ('memo' in x) { editing = true; draw(); $('#memoT', d).focus(); }
+    } else if ('order' in x) { d.close(); openOrder(k); }
+    else if ('memo' in x) { editing = true; draw(); $('#memoT', d).focus(); }
     else if ('memox' in x) { editing = false; delete d.dataset.dirty; draw(); }
     else if ('memos' in x) { const back = update(k, {}, { text: $('#memoT', d).value }); editing = false; delete d.dataset.dirty; if (back) undoable('메모를 저장했습니다', [[k, back]]); draw(); }
     else if (x.next) {
@@ -197,6 +199,7 @@ const docs = (f, ...a) => import('./docs.js').then((m) => m[f](...a)).catch((e) 
 export function pickNotice() { const i = Object.assign(document.createElement('input'), { type: 'file', accept: 'application/pdf,.pdf', multiple: true }); i.onchange = () => openNotices([...i.files]); i.click(); }
 export const openNotices = (files) => docs('notices', files);
 export const openWeekly = () => docs('weekly');
+export const openOrder = (k) => docs('order', k);
 
 // ---------- 미완료 넘기기 ----------
 export function openRoll(from) {

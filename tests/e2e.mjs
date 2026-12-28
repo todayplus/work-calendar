@@ -107,7 +107,7 @@ await step('일정마다 완료 단추: 달력 칸에서 바로, 개인 캘린�
   await pg.click('[data-tab=cal]'); await pg.click('.seg [data-view=month]'); put({ id: 'ddddd1', cal: 'me@x', summary: '치과 예약', ...all(D) }); put({ id: 'ddddd2', cal: 'peer@x', summary: '[김동료][초안]동료 일', ...all(D) }); put({ id: 'ddddd3', summary: '[홍길동][출원]다온_단추 시험', ...all(D) });
   put({ id: 'ddddd4', summary: '시간표 시험', start: { dateTime: T + 'T10:00:00+09:00' }, end: { dateTime: T + 'T10:30:00+09:00' } });
   await S(`(m)=>m.changeCalendars({ work: '${WORK}', show: ['me@x', 'peer@x', '${HOL}'] })`); await pg.waitForSelector('.chip:has-text("치과 예약")'); await pill('동기화됨');
-  const chipOf = (t) => pg.locator('.month .chip', { hasText: t }).first(), line = (t) => chipOf(t).locator('.chipmain>span').evaluate((x) => getComputedStyle(x).textDecorationLine);
+  const chipOf = (t) => pg.locator('.month .chip', { hasText: t }).first(), line = (t) => pg.evaluate((t) => getComputedStyle([...document.querySelectorAll('.month .chipmain>span')].find((x) => x.textContent.includes(t))).textDecorationLine, t);
   assert.equal(await chipOf('동료 일').locator('.tick').count(), 0); assert.equal(await line('치과 예약'), 'none');
   const order = () => pg.evaluate((d) => [...document.querySelectorAll(`.cell[data-d="${d}"] .chip`)].map((x) => x.dataset.k), D), before = await order();
   for (const [t, id, was] of [['치과 예약', 'ddddd1', '치과 예약'], ['단추 시험', 'ddddd3', '[홍길동][출원]다온_단추 시험']]) {
@@ -122,6 +122,20 @@ await step('일정마다 완료 단추: 달력 칸에서 바로, 개인 캘린�
   await pg.click('.seg [data-view=week]'); await pg.waitForSelector('.week .chip .tick'); await pg.screenshot({ path: OUT + '/tick-week.png' });
   await pg.click('.seg [data-view=day]'); await pg.click('[data-go="0"]'); await pg.click('.slot:has-text("시간표 시험") .tick'); await pg.waitForTimeout(700); assert.equal(sum('ddddd4'), '[完]시간표 시험'); assert.equal(await pg.locator('.slot:has-text("시간표 시험") .slotmain>span').evaluate((x) => getComputedStyle(x).textDecorationLine), 'line-through'); await pg.screenshot({ path: OUT + '/tick-day.png' });
   await pg.click('.seg [data-view=month]');
+});
+await step('업무 지시서 PDF: 미리보기·저장·문구 복사·메모 기록', async () => {
+  const day = plus(-7), D8 = T.slice(8) > '15' ? plus(-5) : plus(5);
+  put({ id: 'eeee1', summary: '[홍길동][출원]SP26-910_가온테크(김하늘 대표)_시험용 정수 장치(~' + D8.slice(2, 4) + '.' + +D8.slice(5, 7) + '.' + +D8.slice(8) + ')', description: `<p>대표 지인 소개</p><p>발명자 : 윤마루</p><p>&nbsp;</p><p>26.9.1(화) 메일접수</p><p>RE: 정수 장치 문의</p><p>안녕하세요. 첨부 확인 부탁드립니다.</p><p>&nbsp;</p><p>26.10.2(금) 초안송부</p>`, ...all(D8) });
+  put({ id: 'eeee2', summary: '[完][홍길동][초안]SP26-910_가온테크(김하늘 대표)_시험용 정수 장치', description: '<p>26.8.20(목) 내방 상담</p><p>26.9.1(화) 메일접수</p>', ...all(plus(-60)) });
+  await pg.click('[data-tab=cal]'); await pg.click('.seg [data-view=month]'); await pg.click('#pill'); await pg.click('.chip:has-text("시험용 정수") .chipmain'); await pg.click('[data-order]');
+  await pg.waitForSelector('.ordview canvas', { timeout: 20000 }); assert.equal(await pg.locator('.ordhist [data-n]').count(), 3);
+  await pg.fill('[data-p=to]', '김관리'); await pg.click('[data-q="0"]'); assert.match(await pg.inputValue('[data-p=text]'), /출원 진행해 주세요/); await pg.fill('[data-p=by]', D8); await pg.click('.ordhist [data-n="0"]'); await pg.waitForTimeout(1500); await pg.screenshot({ path: OUT + '/order.png' });
+  const [dl] = await Promise.all([pg.waitForEvent('download'), pg.click('[data-make]')]); assert.match(dl.suggestedFilename(), /^\d{6}_업무지시_SP26-910_가온테크_시험용 정수 장치\.pdf$/); await dl.saveAs(OUT + '/order.pdf');
+  const { execFileSync } = await import('node:child_process'); const txt = execFileSync('pdftotext', ['-layout', OUT + '/order.pdf', '-']).toString();
+  for (const w of ['업무 지시서', '수신 김관리', '발신 홍길동', 'SP26-910', '가온테크(김하늘 대표)', '윤마루', '출원 진행해 주세요', '처리 기한', '메일접수', '첨부 확인 부탁드립니다', '초안송부']) assert.ok(txt.includes(w), w); for (const w of ['내방 상담', '대표 지인 소개']) assert.ok(!txt.includes(w), w);
+  await ctx.grantPermissions(['clipboard-read', 'clipboard-write']); await pg.click('[data-msg]'); await pg.waitForTimeout(150); assert.match(await pg.evaluate(() => navigator.clipboard.readText()), /^@김관리 SP26-910 가온테크\(김하늘 대표\) 시험용 정수 장치\n초안이 컨펌/);
+  await pg.click('dialog [data-log]'); await pg.waitForTimeout(800); assert.match(G.ev.get('eeee1').description, /초안송부<\/p>.*업무지시\(잔디\)<\/p><p[^>]*>@김관리 초안이 컨펌/s); assert.equal(sum('eeee2'), '[完][홍길동][초안]SP26-910_가온테크(김하늘 대표)_시험용 정수 장치');
+  await pg.click('dialog [data-close]');
 });
 await step('검색(메모 포함)', async () => { await pg.keyboard.press('/'); await pg.fill('#q', '첨부 급수'); await pg.waitForSelector('#qr .card'); await pg.keyboard.press('Escape'); });
 if (process.argv[2]) {
