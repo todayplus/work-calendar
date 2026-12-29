@@ -20,11 +20,16 @@ export function readCode(t) { try { const [url, key] = JSON.parse(atob(t.trim().
 export function cleanUrl(t) { try { const u = new URL(/^https?:/.test(t.trim()) ? t.trim() : 'https://' + t.trim()); return u.protocol === 'https:' || u.hostname === 'localhost' ? u.origin + '/' : ''; } catch { return ''; } }
 
 // ---------- 중계 서버에 묻기 ----------
-const WHY = { key: '연결 키가 중계 서버에 넣은 APP_KEY와 다릅니다.', setup: '중계 서버에 NAVER_ID, NAVER_PW, APP_KEY가 모두 들어 있는지 확인해 주세요.', origin: '중계 서버가 이 주소에서 연 앱을 받지 않습니다.', naver: '중계 서버가 네이버에 연결하지 못했습니다. 잠시 뒤 다시 해 주세요.' };
+const WHY = { key: '연결 키가 중계 서버에 넣은 APP_KEY와 다릅니다.', origin: '중계 서버가 이 주소에서 연 앱을 받지 않습니다.', naver: '중계 서버가 네이버에 연결하지 못했습니다. 잠시 뒤 다시 해 주세요.' };
 const err = (msg, code, status) => Object.assign(new Error(msg), { code, status });
+function lacking(t) { // 중계 서버가 알려 준 빠진 이름
+  const a = t.trim().split(/\s+/).filter((x) => /^(NAVER_ID|NAVER_PW|APP_KEY)(:short)?$/.test(x)), no = a.filter((x) => !x.endsWith(':short'));
+  if (a.length && !no.length) return 'APP_KEY가 너무 짧습니다. 위 2번의 연결 키 복사로 얻은 값을 넣고 다시 배포해 주세요.';
+  return `중계 서버가 ${no.join(', ') || 'NAVER_ID, NAVER_PW, APP_KEY'} 값을 받지 못했습니다. Cloudflare의 Settings → Variables and Secrets(Build 쪽이 아닌 곳)에 넣고 Deploy까지 눌렀는지 확인해 주세요.`;
+}
 async function ask(m, path, x = {}) {
   let r; try { r = await fetch(N.cfg.url, { method: 'POST', headers: { Authorization: 'Bearer ' + N.cfg.key, 'Content-Type': 'application/json' }, body: JSON.stringify({ m, path, ...x }), signal: AbortSignal.timeout(30000), cache: 'no-store' }); } catch { throw err(navigator.onLine === false ? '인터넷에 연결되어 있지 않습니다.' : '중계 서버에 연결하지 못했습니다. 주소를 확인해 주세요.', 'net'); }
-  const why = r.headers.get('x-relay'); if (!why) throw err('이 주소는 업무캘린더 중계 서버가 아닙니다.', 'relay'); if (why !== 'ok') throw err(WHY[why] || `중계 서버가 요청을 받지 않았습니다(${why}).`, 'relay');
+  const why = r.headers.get('x-relay'); if (!why) throw err('이 주소는 업무캘린더 중계 서버가 아닙니다.', 'relay'); if (why === 'setup') throw err(lacking(await r.text()), 'relay'); if (why !== 'ok') throw err(WHY[why] || `중계 서버가 요청을 받지 않았습니다(${why}).`, 'relay');
   if (r.status === 401) throw err('네이버가 로그인을 받지 않았습니다. 아이디와 애플리케이션 비밀번호를 확인하고, 맞다면 네이버 보안설정의 해외 로그인 차단을 확인해 주세요.', 'auth', 401);
   return { status: r.status, text: await r.text() };
 }

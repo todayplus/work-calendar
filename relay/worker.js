@@ -15,14 +15,15 @@ export default {
     const h = { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', Vary: 'Origin' };
     if (allowed.includes(origin)) Object.assign(h, { 'Access-Control-Allow-Origin': origin, 'Access-Control-Allow-Methods': 'POST', 'Access-Control-Allow-Headers': 'authorization, content-type', 'Access-Control-Max-Age': '86400', 'Access-Control-Expose-Headers': 'x-relay, x-etag' });
     // x-relay: ok = 네이버의 대답, 그 밖 = 중계 서버가 멈춘 까닭
-    const stop = (status, why) => new Response(why, { status, headers: { ...h, 'x-relay': why, 'Content-Type': 'text/plain; charset=utf-8' } });
+    const stop = (status, why, more) => new Response(more || why, { status, headers: { ...h, 'x-relay': why, 'Content-Type': 'text/plain; charset=utf-8' } });
 
     if (req.method === 'GET') return new Response('업무캘린더 중계 서버가 켜져 있습니다. 이 주소를 복사해 업무캘린더의 네이버 탭에 붙여 넣으세요.', { headers: { ...h, 'Content-Type': 'text/plain; charset=utf-8' } });
     if (!allowed.includes(origin)) return stop(403, 'origin');
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: h });
     if (req.method !== 'POST') return stop(405, 'method');
     const id = (env.NAVER_ID || '').trim().replace(/@naver\.com$/i, ''), pw = (env.NAVER_PW || '').replace(/\s/g, ''), key = (env.APP_KEY || '').trim();
-    if (!id || !pw || key.length < 20) return stop(500, 'setup');
+    const lack = [!id && 'NAVER_ID', !pw && 'NAVER_PW', !key ? 'APP_KEY' : key.length < 20 && 'APP_KEY:short'].filter(Boolean); // 이름만 알리고 값은 알리지 않는다
+    if (lack.length) return stop(500, 'setup', lack.join(' '));
     if (!(await same((req.headers.get('Authorization') || '').replace(/^Bearer /, ''), key))) return stop(401, 'key');
 
     const text = await req.text(); if (text.length > 1e6) return stop(413, 'size');

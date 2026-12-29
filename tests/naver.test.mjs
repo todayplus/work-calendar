@@ -19,6 +19,7 @@ await ok('중계: 정상 요청과 아이디 넣기', async () => { const r = aw
 await ok('중계: 막아야 할 것', async () => {
   const before = hits.length, why = async (...a) => (await call(...a)).headers.get('x-relay'), P = { m: 'PROPFIND', path: '/' };
   assert.equal(await why(P, { key: 'x' }), 'key'); assert.equal(await why(P, { origin: 'https://evil.example' }), 'origin'); assert.equal(await why(P, { e: { ...env, APP_KEY: '' } }), 'setup'); assert.equal(await why(P, { e: { ...env, APP_KEY: 'short' } }), 'setup');
+  const lack = async (e) => (await call(P, { e: { ...env, ...e } })).text(); assert.equal(await lack({ NAVER_ID: '', APP_KEY: 'short' }), 'NAVER_ID APP_KEY:short'); assert.equal(await lack({ NAVER_PW: undefined, APP_KEY: undefined }), 'NAVER_PW APP_KEY');
   for (const path of ['//evil.example/x', 'https://evil.example/', 'http://caldav.calendar.naver.com/', '/\\evil.example']) assert.equal(await why({ m: 'PROPFIND', path }), 'path', path);
   assert.equal(await why({ m: 'POST', path: '/' }), 'method'); for (const path of [M.H + '101/', M.H + '101', M.H, '/a/.ics', M.H + '101/x.ics/..']) assert.equal(await why({ m: 'DELETE', path }), 'path', path);
   assert.equal(hits.length, before); assert.equal(await why({ m: 'GET', path: '/moved' }), 'redirect');

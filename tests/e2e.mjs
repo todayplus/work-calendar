@@ -235,10 +235,10 @@ await ctx.route('https://notrelay.test/**', (r) => r.fulfill({ status: 200, head
 const nvGet = (c, u) => NV.ev.get(`${NV.H}${c}/${u}.ics`)?.ics, nvText = () => pg.textContent('#naver .side'), said = (t) => pg.waitForFunction((x) => document.querySelector('#toast').textContent.includes(x) || [...document.querySelectorAll('output')].some((o) => o.textContent.includes(x)), t, { timeout: 8000 });
 const nvOpen = async (t) => { await pg.click(`#naver .side .cardmain:has-text("${t}")`); await pg.waitForSelector('dialog.detail[open]'); };
 await step('네이버: 연결 안내와 잘못된 값의 까닭', async () => {
-  KEY.env = { NAVER_ID: USER, NAVER_PW: 'wrong', APP_KEY: 'x'.repeat(30), EXTRA_ORIGIN: URL0.slice(0, -1) };
+  KEY.env = { NAVER_ID: USER, NAVER_PW: 'wrong', APP_KEY: 'x'.repeat(9), EXTRA_ORIGIN: URL0.slice(0, -1) };
   await pg.click('[data-tab=naver]'); await pg.waitForSelector('.nset'); const go = async (u, why) => { await pg.fill('[data-f=url] input', u); await pg.click('[data-f=url] button'); await said(why); };
   assert.match(await pg.getAttribute('.nset .btn.primary', 'href'), /deploy\.workers\.cloudflare\.com.*\/relay$/);
-  await go('notrelay.test', '중계 서버가 아닙니다'); await go('https://relay.test', 'APP_KEY와 다릅니다'); KEY.env.APP_KEY = await pg.evaluate(() => JSON.parse(localStorage.getItem('wc:naver')).key); assert.ok(KEY.env.APP_KEY.length >= 30);
+  await go('notrelay.test', '중계 서버가 아닙니다'); await go('https://relay.test', '너무 짧습니다'); KEY.env.APP_KEY = ''; await go('https://relay.test', 'APP_KEY 값을 받지 못했습니다'); KEY.env.APP_KEY = 'x'.repeat(30); await go('https://relay.test', 'APP_KEY와 다릅니다'); KEY.env.APP_KEY = await pg.evaluate(() => JSON.parse(localStorage.getItem('wc:naver')).key); assert.ok(KEY.env.APP_KEY.length >= 30);
   await go('https://relay.test', '애플리케이션 비밀번호'); KEY.env.NAVER_PW = PW; await go('https://relay.test/', '연결했습니다');
 });
 await step('네이버: 반복·음력·여러 날·보기 전용까지 달력에', async () => { await pg.waitForSelector('#naver .chip'); const t = await nvText(); assert.ok(t.includes('치과 정기 검진') && t.includes('수영 강습')); const v = await pg.evaluate(async (d) => { const m = await import('/js/naver.js'); return d.map((x) => (m.byDay().day.get(x) || []).map((e) => e.title)); }, [plus(1), plus(4), plus(7), plus(8), plus(2)]); assert.deepEqual(v, [['음력 생신'], ['가족 여행'], [], ['수영 강습(보강)'], ['구독 행사']]); assert.ok(!(await pg.textContent('#naver')).includes('할 일')); await nvOpen('수영 강습'); assert.ok((await pg.textContent('dialog footer')).includes('반복 일정')); await pg.click('dialog [data-close]'); await pg.screenshot({ path: OUT + '/naver.png' }); });
