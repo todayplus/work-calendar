@@ -309,7 +309,7 @@ export function nextSteps(ev) {
 }
 
 // ---------- 빠른 입력: "내일 초안 가온테크_자동 급수 장치 ~27.1.13" ----------
-export function parseQuick(text, base = today()) {
+export function parseQuick(text, base = today(), bare = false) { // bare: 날짜·시각만 읽고 업무 태그는 찾지 않는다
   let s = ' ' + text.trim() + ' ';
   const r = { date: base, t0: '', typeTag: '', tags: [], body: '', due: '' };
   const take = (re, fn) => { const m = s.match(re); if (m && fn(m) !== false) s = s.replace(m[0], ' '); };
@@ -337,7 +337,7 @@ export function parseQuick(text, base = today()) {
     if (h > 23 || mi > 59) return false;
     r.t0 = `${String(h).padStart(2, '0')}:${String(mi).padStart(2, '0')}`;
   });
-  if (!r.t0) {
+  if (!r.t0 && !bare) {
     const word = (t) => new RegExp(`\\s\\[?${tagName(t).replace(/[.*+?^${}()|\\/-]/g, '\\$&')}\\]?\\s`);
     for (const t of [...TYPE_TAGS].sort((a, b) => tagName(b).length - tagName(a).length)) { const re = word(t); if (re.test(s)) { r.typeTag = t; s = s.replace(re, ' '); break; } }
     for (const t of DETAIL_ORDER) { const re = word(t); if (re.test(s)) { r.tags.push(t); s = s.replace(re, ' '); } }

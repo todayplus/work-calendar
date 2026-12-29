@@ -2,6 +2,7 @@
 // 실행: PLAYWRIGHT=<playwright 모듈 경로> node tests/e2e.mjs [일정.json]
 import assert from 'node:assert/strict';
 import http from 'node:http'; import { readFileSync, existsSync } from 'node:fs'; import path from 'node:path'; import { createRequire } from 'node:module';
+import { server, USER, PW } from './caldav.mock.mjs'; import relay from '../relay/worker.js';
 const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT || 'playwright');
 const ROOT = path.resolve(import.meta.dirname, '..'), OUT = process.env.OUT || '/tmp';
 const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
@@ -200,8 +201,8 @@ await step('검색 기간: 예전 일정을 구글에서 불러와 찾는다', a
 await step('휴대폰 폭에서 도구 줄이 잘리지 않는다', async () => {
   for (const w of [320, 344, 360, 384, 412, 480, 700]) {
     const c = await b.newContext({ viewport: { width: w, height: 800 }, isMobile: true, hasTouch: true, timezoneId: 'Asia/Seoul', locale: 'ko-KR' }), p = await c.newPage(); await p.goto(URL0 + '?demo=1'); await p.waitForSelector('.chip');
-    for (const v of ['month', 'week', 'day', 'list', 'dash']) {
-      await p.click(v === 'dash' ? '[data-tab=dash]' : `.seg [data-view=${v}]`); await p.waitForTimeout(60);
+    for (const v of ['month', 'week', 'day', 'list', 'naver', 'dash']) {
+      await p.click(/dash|naver/.test(v) ? `[data-tab=${v}]` : `.seg [data-view=${v}]`); await p.waitForTimeout(60);
       const bad = await p.evaluate(() => { const bar = [...document.querySelectorAll('.bar')].find((x) => x.offsetParent), out = []; for (const x of bar.querySelectorAll('button')) { const r = x.getBoundingClientRect(), s = x.closest('.seg')?.getBoundingClientRect(); if (r.width && (r.left < 0 || r.right > innerWidth || r.width < 28 || x.scrollWidth > x.clientWidth + 1 || (s && (r.right > s.right + 1 || r.left < s.left - 1)))) out.push(x.textContent.trim()); } return out; });
       assert.deepEqual(bad, [], `${w}px ${v}`); if (v === 'month') assert.ok(await p.isVisible('[data-roll]'));
     }
@@ -226,6 +227,30 @@ await step('휴대폰: 오늘 단추가 오늘 칸까지 데려간다', async ()
     await p.click('[data-go="0"]'); await p.waitForTimeout(60); await p.screenshot({ path: `${OUT}/today-${w}.png` }); await c.close();
   }
 });
+// ---------- 네이버 탭: 진짜 중계 서버 코드 + 가짜 네이버 ----------
+const NV = server(T), KEY = {}, realFetch = globalThis.fetch;
+globalThis.fetch = async (u, o) => { if (!String(u).startsWith('https://caldav.calendar.naver.com')) return realFetch(u, o); const r = NV.handle(o.method, new URL(u).pathname, Object.fromEntries(Object.entries(o.headers).map(([k, v]) => [k.toLowerCase(), v])), o.body); return new Response(r.status === 204 ? null : r.body, { status: r.status, headers: r.headers }); };
+await ctx.route('https://relay.test/**', async (r) => { const q = r.request(); if (NV.cut) { NV.cut = false; await relay.fetch(new Request(q.url(), { method: 'POST', headers: q.headers(), body: q.postData() }), KEY.env); return r.abort(); } const x = await relay.fetch(new Request(q.url(), { method: q.method(), headers: { ...q.headers(), origin: URL0.slice(0, -1) }, body: q.postData() || undefined }), KEY.env); await r.fulfill({ status: x.status, headers: Object.fromEntries(x.headers), body: await x.text() }); });
+await ctx.route('https://notrelay.test/**', (r) => r.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*' }, body: '<html>' }));
+const nvGet = (c, u) => NV.ev.get(`${NV.H}${c}/${u}.ics`)?.ics, nvText = () => pg.textContent('#naver .side'), said = (t) => pg.waitForFunction((x) => document.querySelector('#toast').textContent.includes(x) || [...document.querySelectorAll('output')].some((o) => o.textContent.includes(x)), t, { timeout: 8000 });
+const nvOpen = async (t) => { await pg.click(`#naver .side .cardmain:has-text("${t}")`); await pg.waitForSelector('dialog.detail[open]'); };
+await step('네이버: 연결 안내와 잘못된 값의 까닭', async () => {
+  KEY.env = { NAVER_ID: USER, NAVER_PW: 'wrong', APP_KEY: 'x'.repeat(30), EXTRA_ORIGIN: URL0.slice(0, -1) };
+  await pg.click('[data-tab=naver]'); await pg.waitForSelector('.nset'); const go = async (u, why) => { await pg.fill('[data-f=url] input', u); await pg.click('[data-f=url] button'); await said(why); };
+  assert.match(await pg.getAttribute('.nset .btn.primary', 'href'), /deploy\.workers\.cloudflare\.com.*\/relay$/);
+  await go('notrelay.test', '중계 서버가 아닙니다'); await go('https://relay.test', 'APP_KEY와 다릅니다'); KEY.env.APP_KEY = await pg.evaluate(() => JSON.parse(localStorage.getItem('wc:naver')).key); assert.ok(KEY.env.APP_KEY.length >= 30);
+  await go('https://relay.test', '애플리케이션 비밀번호'); KEY.env.NAVER_PW = PW; await go('https://relay.test/', '연결했습니다');
+});
+await step('네이버: 반복·음력·여러 날·보기 전용까지 달력에', async () => { await pg.waitForSelector('#naver .chip'); const t = await nvText(); assert.ok(t.includes('치과 정기 검진') && t.includes('수영 강습')); const v = await pg.evaluate(async (d) => { const m = await import('/js/naver.js'); return d.map((x) => (m.byDay().day.get(x) || []).map((e) => e.title)); }, [plus(1), plus(4), plus(7), plus(8), plus(2)]); assert.deepEqual(v, [['음력 생신'], ['가족 여행'], [], ['수영 강습(보강)'], ['구독 행사']]); assert.ok(!(await pg.textContent('#naver')).includes('할 일')); await nvOpen('수영 강습'); assert.ok((await pg.textContent('dialog footer')).includes('반복 일정')); await pg.click('dialog [data-close]'); await pg.screenshot({ path: OUT + '/naver.png' }); });
+await step('네이버: 새 일정, 응답이 끊겨도 한 건만', async () => { await pg.fill('#quickIn', '모레 저녁 7시 가족 모임'); await pg.press('#quickIn', 'Enter'); await pg.waitForSelector('dialog.edit[open]'); assert.equal(await pg.inputValue('[name=t0]'), '19:00'); await pg.fill('[name=title]', '가족 모임'); await pg.fill('[name=loc]', '시험, 식당'); NV.cut = true; const c0 = NV.ev.size; await pg.click('dialog button.primary'); await said('연결하지 못했습니다'); await pg.click('dialog button.primary'); await said('등록했습니다'); assert.equal(NV.ev.size, c0 + 1); const i = [...NV.ev.values()].at(-1).ics; assert.ok(i.includes(`DTSTART;TZID=Asia/Seoul:${plus(2).replace(/-/g, '')}T190000`) && i.includes('LOCATION:시험\\, 식당')); assert.ok((await nvText()).includes('가족 모임')); });
+await step('네이버: 고친 항목만 보내고 알림은 그대로', async () => { await pg.click('#naver [data-go="0"]'); await pg.click(`#naver .cell[data-d="${T}"] .num`); await nvOpen('치과 정기 검진'); await pg.click('[data-edit]'); await pg.fill('[name=title]', '치과 변경'); await pg.click('dialog button.primary'); await said('고쳤습니다'); const i = nvGet(101, 'dent'); assert.ok(i.includes('SUMMARY:치과 변경') && i.includes('TRIGGER:-PT30M') && i.includes('X-NAVER-STICKER-ID:001') && i.includes('T183000')); });
+await step('네이버: 그사이 바뀐 일정은 덮어쓰지 않는다', async () => { await nvOpen('치과 변경'); await pg.click('[data-edit]'); await pg.fill('[name=title]', '내가 바꿈'); NV.put(101, 'dent', nvGet(101, 'dent').replace('치과 변경', '네이버에서 바꿈')); await pg.click('dialog button.primary'); await said('먼저 바뀐 일정'); assert.ok(nvGet(101, 'dent').includes('네이버에서 바꿈')); assert.ok((await nvText()).includes('네이버에서 바꿈')); });
+await step('네이버: 두 번 눌러 삭제, 다시 열어도 저장본, 예전 일정 찾기', async () => {
+  await nvOpen('네이버에서 바꿈'); await pg.click('[data-del]'); await pg.waitForTimeout(100); assert.ok(nvGet(101, 'dent')); await pg.click('[data-del]'); await said('삭제했습니다'); assert.ok(!nvGet(101, 'dent')); assert.equal(NV.log.filter((l) => l[0] === 'DELETE').length, 1);
+  NV.put(101, 'old', NV.wrap(['UID:old', 'SUMMARY:아주 오래된 모임', 'DTSTART;VALUE=DATE:20120505', 'DTEND;VALUE=DATE:20120506'])); await pg.click('[data-act=search]'); await pg.fill('#nq', '오래된'); assert.ok((await pg.textContent('#nres')).includes('0건')); await pg.click('[data-allyears]'); await pg.waitForFunction(() => document.querySelector('#nres').textContent.includes('12.5.5')); await pg.click('dialog [data-close]');
+  NV.down = true; await pg.reload(); await pg.waitForSelector('#naver .chip'); assert.ok((await pg.textContent('#naver')).includes('가족 모임')); await pg.click('#naver [data-sync]'); await pg.waitForSelector('.nerr:not([hidden])'); NV.down = false; await pg.click('#naver [data-sync]'); await pg.waitForSelector('.nerr', { state: 'hidden' });
+});
+await step('네이버: 연결 코드로 다른 기기 연결, 끊기', async () => { const code = await pg.evaluate(async () => (await import('/js/naver.js')).linkCode()); await pg.click('#naver [data-cals]'); await pg.click('[data-cut]'); await pg.click('[data-cut]'); await pg.waitForSelector('.nset'); assert.equal(await pg.evaluate(() => localStorage.getItem('wc:naver')), null); await pg.fill('[data-f=code] input', 'naver.xx'); await pg.click('[data-f=code] button'); await said('연결 코드가 아닙니다'); await pg.fill('[data-f=code] input', code); await pg.click('[data-f=code] button'); await pg.waitForSelector('#naver .chip'); assert.equal(G.log.filter((l) => JSON.stringify(l).includes('가족 모임')).length, 0, '구글에는 쓰지 않는다'); await pg.click('[data-tab=cal]'); });
 await step('서비스 워커와 오프라인 열기', async () => { await pg.evaluate(() => navigator.serviceWorker.ready); await pg.waitForTimeout(500); await pg.reload(); srv.closeAllConnections(); await new Promise((ok) => srv.close(ok)); await pg.reload(); await pg.waitForSelector('.chip,.kpi', { timeout: 8000 }); });
 console.log(errs.length ? '오류:\n' + errs.join('\n') : '화면 오류 없음'); if (errs.length) process.exitCode = 1;
 console.log(`e2e: ${n}개 통과`); await b.close(); process.exit();

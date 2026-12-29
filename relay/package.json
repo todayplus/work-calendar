@@ -1,0 +1,15 @@
+{
+  "name": "naver-relay",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": { "deploy": "wrangler deploy" },
+  "devDependencies": { "wrangler": "^4.177.0" },
+  "cloudflare": {
+    "bindings": {
+      "NAVER_ID": { "description": "네이버 아이디 (@naver.com 없이)" },
+      "NAVER_PW": { "description": "네이버 **애플리케이션 비밀번호** (로그인 비밀번호가 아닙니다)" },
+      "APP_KEY": { "description": "업무캘린더 네이버 탭에서 복사한 **연결 키**" }
+    }
+  }
+}

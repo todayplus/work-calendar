@@ -1,0 +1,9 @@
+{
+  "name": "naver-relay",
+  "main": "worker.js",
+  "compatibility_date": "2026-11-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  // 네이버가 해외 접속으로 보지 않도록 서울과 가까운 곳에서 실행해 달라는 요청(보장은 아님)
+  "placement": { "region": "aws:ap-northeast-2" }
+}

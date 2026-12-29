@@ -6,18 +6,22 @@ import { today, plusMin, nowTime } from './dates.js';
 import { $, $$, toast, pref, savePref, ls, esc } from './ui.js';
 import * as cal from './calendar.js';
 import * as dash from './dashboard.js';
+import * as naver from './naverui.js';
+import { loadNaver, demo as naverDemo } from './naver.js';
 import { openEdit, openSearch, openSettings, openSetup, openProblems, applyTheme, myTag, openNotices } from './editor.js';
 
 const DEMO = document.documentElement.dataset.demo === '1' || new URLSearchParams(location.search).has('demo');
+const TABS = ['cal', 'naver', 'dash'], PAGE = { cal, naver, dash }, HINT = { naver: '빠른 입력: 금요일 저녁 7시 가족 모임' };
 let tab = 'cal', raf = 0;
 
 function showTab(t, push = true) {
-  tab = t; for (const m of ['cal', 'dash']) $('#' + m).hidden = m !== t;
+  tab = t; for (const m of TABS) $('#' + m).hidden = m !== t;
   for (const b of $$('[data-tab]')) b.setAttribute('aria-current', b.dataset.tab === t ? 'page' : 'false');
   if (push && location.hash !== '#' + t) history.replaceState(null, '', '#' + t);
-  draw();
+  const q = $('#quickIn'); q.dataset.hint ||= q.placeholder; q.placeholder = HINT[t] || q.dataset.hint;
+  draw(); if (t === 'naver' && !DEMO) naver.wake();
 }
-function draw() { cancelAnimationFrame(raf); raf = requestAnimationFrame(() => { cal.index(); dash.setMe(myTag()); (tab === 'cal' ? cal : dash).render(); badge(); }); }
+function draw() { cancelAnimationFrame(raf); raf = requestAnimationFrame(() => { cal.index(); dash.setMe(myTag()); PAGE[tab].render(); badge(); }); }
 function badge() {
   const n = (cal.st.byDay.get(today()) || []).filter((v) => v.work && !v.closed && v.cal === S.set.work).length;
   if (navigator.setAppBadge && !DEMO) (n ? navigator.setAppBadge(n) : navigator.clearAppBadge()).catch(() => {});
@@ -48,18 +52,22 @@ function remind() {
 document.addEventListener('click', (e) => {
   const b = e.target.closest('[data-act],[data-tab]'); if (!b) return;
   if (b.dataset.tab) return showTab(b.dataset.tab);
-  ({ new: () => newEvent({ s: b.dataset.date || cal.st.day }), search: openSearch, settings: openSettings, sync: onPill })[b.dataset.act]?.();
+  ({ new: () => (tab === 'naver' ? naver.openEdit() : newEvent({ s: b.dataset.date || cal.st.day })), search: () => find(), settings: openSettings, sync: onPill })[b.dataset.act]?.();
 });
+const find = () => (tab === 'naver' ? naver.openSearch() : openSearch());
 function newEvent(x) { if (!S.set.work) { toast('먼저 구글 캘린더를 연결해 주세요.'); return; } openEdit(x); }
 $('#quick').addEventListener('submit', (e) => {
-  e.preventDefault(); const i = $('#quickIn'), v = i.value.trim(); if (!v) return newEvent({ s: cal.st.day });
+  e.preventDefault(); const i = $('#quickIn'), v = i.value.trim();
+  if (tab === 'naver') { const q = v ? parseQuick(v, today(), true) : null; i.value = ''; i.blur(); return naver.openEdit(q ? { s: q.date, t0: q.t0, title: q.body } : {}); }
+  if (!v) return newEvent({ s: cal.st.day });
   const q = parseQuick(v); i.value = ''; i.blur(); newEvent({ s: q.date, t0: q.t0, typeTag: q.typeTag || (q.t0 ? '' : '검토'), tags: q.tags, body: q.body });
 });
 document.addEventListener('keydown', (e) => {
-  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); if (!$('dialog[open]')) openSearch(); return; }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); if (!$('dialog[open]')) find(); return; }
   if (e.ctrlKey || e.metaKey || e.altKey || $('dialog[open]') || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
   const views = { KeyM: 'month', KeyW: 'week', KeyD: 'day', KeyL: 'list' };
-  if (e.code === 'KeyN') newEvent({ s: cal.st.day }); else if (e.key === '/') openSearch(); else if (e.code === 'KeyG') showTab(tab === 'cal' ? 'dash' : 'cal');
+  if (e.code === 'KeyN') { if (tab === 'naver') naver.openEdit(); else newEvent({ s: cal.st.day }); } else if (e.key === '/') find(); else if (e.code === 'KeyG') showTab(TABS[(TABS.indexOf(tab) + 1) % 3]);
+  else if (tab === 'naver' && e.code !== 'KeyD' && views[e.code]) naver.setView(views[e.code]); else if (tab === 'naver' && (e.code === 'KeyT' || /^Arrow(Left|Right)$/.test(e.key))) naver.go(e.code === 'KeyT' ? 0 : e.key === 'ArrowLeft' ? -1 : 1);
   else if (tab === 'cal' && views[e.code]) { savePref({ view: views[e.code] }); draw(); } else if (tab === 'cal' && e.code === 'KeyT') cal.go(0); else if (tab === 'cal' && e.key === 'ArrowLeft') cal.go(-1); else if (tab === 'cal' && e.key === 'ArrowRight') cal.go(1); else return;
   e.preventDefault();
 });
@@ -75,19 +83,19 @@ document.addEventListener('drop', (e) => {
 });
 
 async function start() {
-  applyTheme(); cal.bind(); dash.bind(); onChange((w) => { status(); if (w === 'data') draw(); });
-  if (DEMO) { S.demo = true; const { fill } = await import('./demo.js'); fill(S); rebuild(); cal.st.day = today(); }
-  else { const { open } = await import('./store.js'); await open(); await load().catch(() => {}); }
-  const h = location.hash.slice(1); showTab(h === 'dash' ? 'dash' : 'cal', false); status();
+  applyTheme(); cal.bind(); dash.bind(); naver.bind(); onChange((w) => { status(); if (w === 'data') draw(); });
+  if (DEMO) { S.demo = true; const { fill } = await import('./demo.js'); fill(S); rebuild(); cal.st.day = today(); naverDemo(); }
+  else { const { open } = await import('./store.js'); await open(); await load().catch(() => {}); await loadNaver().catch(() => {}); }
+  const h = location.hash.slice(1); showTab(TABS.includes(h) ? h : 'cal', false); status();
   if (DEMO) return;
   const q = new URLSearchParams(location.search), shared = ['title', 'text', 'url'].map((k) => q.get(k)).filter(Boolean); // 휴대폰 '공유하기'로 받은 글
   if (shared.length || h === 'new') { history.replaceState(null, '', location.pathname + '#cal'); newEvent({ s: today(), typeTag: '검토', body: (q.get('title') || '').slice(0, 80), memo: shared.join('\n') }); }
   auth.preload().catch(() => {});
   sync();
   let day = today();
-  setInterval(() => { if (document.visibilityState === 'visible') sync(); }, AUTO_SYNC_MS);
-  setInterval(() => { remind(); if (today() !== day) { if (cal.st.day === day) cal.st.day = today(); day = today(); rebuild(); draw(); } }, 30000);
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') sync(); });
+  setInterval(() => { if (document.visibilityState === 'visible') { sync(); if (tab === 'naver') naver.wake(); } }, AUTO_SYNC_MS);
+  setInterval(() => { remind(); if (today() !== day) { if (cal.st.day === day) cal.st.day = today(); if (naver.st.day === day) naver.st.day = today(); day = today(); rebuild(); draw(); } }, 30000);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { sync(); if (tab === 'naver') naver.wake(); } });
   addEventListener('online', () => sync()); addEventListener('offline', status);
   if ('serviceWorker' in navigator && location.protocol === 'https:' || location.hostname === 'localhost') navigator.serviceWorker?.register('sw.js').catch(() => {});
 }
