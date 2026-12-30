@@ -75,13 +75,16 @@ async function getMany(cal, hrefs) {
   for (let i = 0; i < hrefs.length; i += 50) for (const { el, href } of answers(await ask('REPORT', cal, { depth: 1, body: `${XML}<C:calendar-multiget ${NS}><D:prop><D:getetag/><C:calendar-data/></D:prop>${hrefs.slice(i, i + 50).map((h) => `<D:href>${xesc(h)}</D:href>`).join('')}</C:calendar-multiget>` }), '일정')) { const ics = one(el, 'calendar-data')?.textContent || ''; if (/BEGIN:VEVENT/.test(ics)) got.set(href, { href, cal, etag: txt(el, 'getetag'), ics }); }
   return got;
 }
+// 받는 사이에 이 기기에서 고친 일정은 먼저 받은 옛 내용으로 되돌리지 않는다
+let seq = 0; const wrote = new Map(), mine = (h) => { wrote.set(h, ++seq); };
 async function pull(cal) {
+  const s0 = seq, free = (h) => (wrote.get(h) || 0) <= s0;
   const q = (range) => ask('REPORT', cal.href, { depth: 1, body: `${XML}<C:calendar-query ${NS}><D:prop><D:getetag/></D:prop><C:filter><C:comp-filter name="VCALENDAR"><C:comp-filter name="VEVENT">${range}</C:comp-filter></C:comp-filter></C:filter></C:calendar-query>` });
   const res = answers(await q(`<C:time-range start="${u(N.from)}" end="${u(add(N.to, 1))}"/>`), '일정 목록').filter((x) => x.href !== cal.href);
   const seen = new Set(res.map((x) => x.href)), want = res.filter(({ el, href }) => { const o = N.objs.get(href), tag = txt(el, 'getetag'); return !o || !tag || o.etag !== tag; }).map((x) => x.href);
   const got = await getMany(cal.href, want);
-  for (const [h, o] of N.objs) if (o.cal === cal.href && !seen.has(h)) N.objs.delete(h);
-  for (const [h, o] of got) N.objs.set(h, o);
+  for (const [h, o] of N.objs) if (o.cal === cal.href && !seen.has(h) && free(h)) N.objs.delete(h);
+  for (const [h, o] of got) if (free(h)) N.objs.set(h, o);
 }
 const base = () => { const y = +today().slice(0, 4); return [`${y - 1}-01-01`, `${y + 2}-12-31`]; };
 const keep = () => { if (!N.demo) store.write({ kv: { put: [['naver', { cals: N.cals, objs: [...N.objs.values()], at: N.at, range: [N.from, N.to], home: N.home }]] } }).catch(() => {}); };
@@ -125,7 +128,7 @@ export function byDay() {
   for (const o of N.objs.values()) {
     const c = calBy(o.cal); if (!c || !shown(c)) continue; let l; try { l = expand(o.ics, N.from, N.to); } catch { continue; }
     for (const v of l) {
-      Object.assign(v, { k: o.href + '|' + v.rid, href: o.href, cal: c, lock: c.ro ? '이 캘린더는 보기만 할 수 있습니다.' : v.rec ? '반복 일정은 네이버 캘린더에서 고쳐 주세요.' : v.people ? '참석자가 있는 일정은 네이버 캘린더에서 고쳐 주세요.' : '' }); cache.ev.set(v.k, v);
+      Object.assign(v, { closed: want.get(o.href) ?? DONE.test(v.title), k: o.href + '|' + v.rid, href: o.href, cal: c, lock: c.ro ? '이 캘린더는 보기만 할 수 있습니다.' : v.rec ? '반복 일정은 네이버 캘린더에서 고쳐 주세요.' : v.people ? '참석자가 있는 일정은 네이버 캘린더에서 고쳐 주세요.' : '' }); cache.ev.set(v.k, v);
       for (let i = 0, n = Math.min(90, diff(v.s, v.e)); i <= n; i++) { const d = add(v.s, i); if (!cache.day.has(d)) cache.day.set(d, []); cache.day.get(d).push(v); }
     }
   }
@@ -134,7 +137,7 @@ export function byDay() {
 }
 
 // ---------- 쓰기 ----------
-const put = (o) => { N.objs.set(o.href, o); keep(); emit(); };
+const put = (o) => { mine(o.href); N.objs.set(o.href, o); keep(); emit(); };
 const refuse = (s) => err(s === 403 ? '네이버가 이 캘린더에 쓰는 것을 허락하지 않았습니다.' : s === 404 ? '네이버에서 이미 지워진 일정입니다.' : `네이버가 저장을 받지 않았습니다(${s}).`, 'http', s);
 /** 고치기 전에 네이버의 지금 내용을 확인한다. 그사이 바뀌었으면 새 내용을 보여 주고 멈춘다. */
 async function latest(href) {
@@ -158,7 +161,23 @@ export async function update(href, f) {
 }
 export async function remove(href) {
   if (!N.demo) { const o = await latest(href), r = await ask('DELETE', href, o.etag ? { match: o.etag } : {}); if (r.status === 412) throw err('네이버에서 먼저 바뀐 일정이라 지우지 않았습니다.', 'conflict'); if (![200, 204, 404].includes(r.status)) throw refuse(r.status); }
-  N.objs.delete(href); keep(); emit();
+  mine(href); N.objs.delete(href); keep(); emit();
+}
+// 완료: 업무 달력처럼 제목 앞에 [完]. 화면은 바로 바뀌고 네이버 저장은 뒤에서 한다.
+const DONE = /^\s*\[[完완]\]\s*/, want = new Map(), work = new Map(); // want: 주소→바라는 상태
+export const label = (v) => v.title.replace(DONE, '') || v.title, waiting = (href) => want.has(href);
+export function setDone(href, on) {
+  want.set(href, on); emit(); if (work.has(href)) return work.get(href); // 저장하는 사이 또 누르면 마지막 상태만 이어서 저장
+  const p = (async () => {
+    try {
+      for (let miss = 0; want.has(href);) {
+        const to = want.get(href), t = parse(N.objs.get(href)?.ics || '')[0]?.title || ''; if (!N.objs.has(href)) throw err('네이버에서 이미 지워진 일정입니다.', 'gone');
+        if (DONE.test(t) !== to) try { await update(href, { title: to ? '[完]' + t : t.replace(DONE, '') }); } catch (e) { if (e.code === 'conflict' && miss++ < 2) continue; throw e; } // 제목 앞만 바꾸므로 새 내용 위에 다시 해도 안전하다
+        if (want.get(href) === to) want.delete(href);
+      }
+    } finally { want.delete(href); work.delete(href); emit(); }
+  })();
+  work.set(href, p); return p;
 }
 /** 찾기: 반복 일정은 한 번만(오늘과 가까운 회차) */
 export function find(text) {

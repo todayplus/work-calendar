@@ -9,8 +9,14 @@ export const st = { day: today() };
 const VIEWS = [['month', '월'], ['week', '주'], ['list', '목록']], view = () => pref.nview || 'month', phone = () => matchMedia('(max-width:760px)').matches;
 const on = (d) => byDay().day.get(d) || [];
 const time = (v) => (v.t0 ? v.t0 : ''), full = (v) => (v.t0 ? `${v.t0}${v.t1 && v.t1 !== v.t0 ? '~' + v.t1 : ''}` : '종일');
-const chip = (v, d) => `<div class="chip nv" data-k="${esc(v.k)}"${v.lock ? '' : ' draggable="true"'} title="${esc(v.title)}" style="--c:${esc(v.cal.color)}"><button type="button" class="chipmain" data-k="${esc(v.k)}"><i class="nb"></i><span>${v.t0 && d === v.s ? `<b>${time(v)}</b> ` : ''}${esc(v.title)}</span></button></div>`;
-const card = (v, date) => `<article class="card nv" data-k="${esc(v.k)}" style="--c:${esc(v.cal.color)}"><i class="nb"></i><button type="button" class="cardmain" data-k="${esc(v.k)}"><span class="r2">${esc(v.title)}</span><span class="r3">${[date ? memoDate(v.s) : '', v.e !== v.s ? `${short(v.s)} ~ ${short(v.e)}` : '', full(v), v.loc, v.cal.name, v.rec ? '반복' : ''].filter(Boolean).map(esc).join('<i>·</i>')}</span></button></article>`;
+const label = nv.label, tick = (v, cls = '') => (v.lock ? '' : `<button type="button" class="tick${cls}" data-tick="${esc(v.k)}" aria-pressed="${v.closed}" aria-busy="${nv.waiting(v.href)}" title="${v.closed ? '완료 취소' : '완료'}" aria-label="${v.closed ? '완료 취소' : '완료'}: ${esc(label(v))}">${icon('check')}</button>`);
+/** 완료 켜고 끄기. 화면은 바로 바뀌고, 네이버가 받지 않으면 되돌리고 알린다. */
+function toggle(k) {
+  const v = byDay().ev.get(k); if (!v || v.lock) return Promise.resolve(); const to = !v.closed;
+  return nv.setDone(v.href, to).then(() => { if ((byDay().ev.get(k)?.closed ?? to) === to) toast(to ? '네이버에 완료로 저장했습니다.' : '네이버에서 완료를 취소했습니다.', '실행취소', () => toggle(k)); }, (e) => toast(`완료 표시를 저장하지 못했습니다. ${e.message}`, '', null, 9000));
+}
+const chip = (v, d) => `<div class="chip nv${v.closed ? ' done' : ''}" data-k="${esc(v.k)}"${v.lock ? '' : ' draggable="true"'} title="${esc(v.title)}" style="--c:${esc(v.cal.color)}">${tick(v, ' sm')}<button type="button" class="chipmain" data-k="${esc(v.k)}"><i class="nb"></i><span>${v.t0 && d === v.s ? `<b>${time(v)}</b> ` : ''}${esc(label(v))}</span></button></div>`;
+const card = (v, date) => `<article class="card nv${v.closed ? ' done' : ''}" data-k="${esc(v.k)}" style="--c:${esc(v.cal.color)}"><i class="nb"></i>${tick(v) || '<span class="tick off"></span>'}<button type="button" class="cardmain" data-k="${esc(v.k)}"><span class="r2">${esc(label(v))}</span><span class="r3">${[date ? memoDate(v.s) : '', v.e !== v.s ? `${short(v.s)} ~ ${short(v.e)}` : '', full(v), v.loc, v.cal.name, v.rec ? '반복' : ''].filter(Boolean).map(esc).join('<i>·</i>')}</span></button></article>`;
 const off = (d) => main.hol.get(d);
 
 function panel(d) {
@@ -70,11 +76,12 @@ const busy = async (b, f) => { b.disabled = true; try { await f(); return true; 
 export function openDetail(k) {
   const v = byDay().ev.get(k); if (!v) return;
   const d = dialog(`<header><i class="nb" style="--c:${esc(v.cal.color)}"></i><span class="sp">${esc(v.cal.name)}${v.rec ? ' · 반복 일정' : ''}</span><a class="iconbtn" href="https://calendar.naver.com/" target="_blank" rel="noopener" title="네이버 캘린더 열기" aria-label="네이버 캘린더 열기">${icon('out')}</a><button type="button" class="iconbtn" data-close aria-label="닫기">${icon('x')}</button></header>
-    <div class="scroll"><h2>${esc(v.title)}</h2><p class="when">${v.s.slice(0, 4) !== today().slice(0, 4) ? v.s.slice(0, 4) + '년 ' : ''}${ko(v.s)}${v.e !== v.s ? ' ~ ' + ko(v.e) : ''} ${full(v)}${v.loc ? ` · ${esc(v.loc)}` : ''}</p>
+    <div class="scroll"><h2${v.closed ? ' class="struck"' : ''}>${esc(label(v))}</h2><p class="when">${v.s.slice(0, 4) !== today().slice(0, 4) ? v.s.slice(0, 4) + '년 ' : ''}${ko(v.s)}${v.e !== v.s ? ' ~ ' + ko(v.e) : ''} ${full(v)}${v.loc ? ` · ${esc(v.loc)}` : ''}</p>
     <section><h3>메모</h3><div class="memo">${v.memo ? link(v.memo) : '<span class="empty">메모가 없습니다.</span>'}</div></section></div>
-    <footer>${v.lock ? `<span class="grow">${v.lock}</span>` : `<button type="button" class="danger" data-del>${icon('trash')}삭제</button><span class="grow"></span><button type="button" class="primary" data-edit>${icon('edit')}고치기</button>`}</footer>`, 'detail');
+    <footer>${v.lock ? `<span class="grow">${v.lock}</span>` : `<button type="button" class="danger" data-del>${icon('trash')}삭제</button><span class="grow"></span><button type="button" data-edit>${icon('edit')}고치기</button><button type="button" class="primary" data-done>${icon('check')}${v.closed ? '완료 취소' : '완료'}</button>`}</footer>`, 'detail');
   d.addEventListener('click', async (e) => {
     const b = e.target.closest('button'); if (!b) return;
+    if ('done' in b.dataset) { d.close(); return toggle(k); }
     if ('edit' in b.dataset) { d.close(); return openEdit({ ...v }); }
     if ('del' in b.dataset) { if (!b.dataset.sure) { b.dataset.sure = 1; b.lastChild.textContent = '한 번 더 누르면 네이버에서 삭제'; setTimeout(() => { if (b.isConnected && !b.disabled) { delete b.dataset.sure; b.lastChild.textContent = '삭제'; } }, 5000); return; } if (await busy(b, () => nv.remove(v.href))) toast('네이버 캘린더에서 삭제했습니다.'); d.close(); }
   });
@@ -111,7 +118,7 @@ export function openSearch() {
   const d = dialog(`<div class="find"><header>${icon('search')}<input id="nq" placeholder="네이버 일정 찾기: 제목, 장소, 메모" aria-label="찾기" autocomplete="off"><button type="button" class="iconbtn" data-close aria-label="닫기">${icon('x')}</button></header></div><div class="scroll" id="nres"></div>`);
   const draw = () => { const q = $('#nq', d).value, l = nv.find(q), wide = N.from <= '2000-01-01'; $('#nres', d).innerHTML = `${q.trim() ? `<p class="sub">${l.length}건 · ${N.from.slice(0, 4)}~${N.to.slice(0, 4)}년</p>${l.slice(0, 200).map((v) => card(v, 1)).join('')}` : '<p class="sub">찾을 말을 적어 주세요.</p>'}${wide || N.demo ? '' : '<button type="button" class="wide" data-allyears>예전 일정까지 모두 찾기</button>'}`; };
   draw(); $('#nq', d).addEventListener('input', draw);
-  d.addEventListener('click', async (e) => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.k) return openDetail(b.dataset.k); if ('allyears' in b.dataset) { b.textContent = '네이버에서 불러오는 중입니다.'; if (await busy(b, () => nv.cover('2000-01-01', N.to)) || d.isConnected) draw(); } });
+  d.addEventListener('click', async (e) => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.tick) { const p = toggle(b.dataset.tick); draw(); await p; if (d.isConnected) draw(); return; } if (b.dataset.k) return openDetail(b.dataset.k); if ('allyears' in b.dataset) { b.textContent = '네이버에서 불러오는 중입니다.'; if (await busy(b, () => nv.cover('2000-01-01', N.to)) || d.isConnected) draw(); } });
 }
 function calMenu(btn) {
   $('#nmenu')?.remove(); const m = document.createElement('div'); m.id = 'nmenu'; m.className = 'menu'; m.popover = 'auto';
@@ -145,6 +152,7 @@ export function bind() {
   root.addEventListener('click', (e) => {
     const b = e.target.closest('button,.cell'); if (!b) return; const x = b.dataset;
     if ('key' in x) return copy(nv.appKey(), '연결 키를 복사했습니다. APP_KEY 칸에 붙여 넣으세요.');
+    if (x.tick) return toggle(x.tick);
     if (x.k) { if (view() === 'month' && innerWidth < 760 && b.classList.contains('chipmain')) return select(b.closest('.cell').dataset.d); return openDetail(x.k); }
     if (x.go !== undefined) return go(+x.go); if (x.view) return setView(x.view); if (x.add) return openEdit({ s: x.add }); if (x.more) return select(x.more);
     if ('sync' in x) { if (N.demo) return toast('예시 화면입니다.'); return nv.refresh(true).then(() => toast(N.error || '네이버 일정을 새로 받았습니다.'), (er) => toast(er.message, '', null, 9000)); }
