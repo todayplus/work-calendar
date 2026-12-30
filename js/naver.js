@@ -1,6 +1,6 @@
 // 네이버 캘린더(CalDAV) ↔ 기기 저장본. 요청은 모두 내 중계 서버(relay/worker.js)를 거친다. 구글 일정과는 섞지 않는다.
 import * as store from './store.js';
-import { expand, build, patch, parse } from './ical.js';
+import { expand, build, patch, parse, retitle, resend } from './ical.js';
 import { add, today, diff } from './dates.js';
 import { ls } from './ui.js';
 
@@ -122,13 +122,13 @@ export function toggleCal(href) { const h = N.cfg.hide || []; saveCfg({ hide: h.
 
 // ---------- 화면용 일정 ----------
 let cache = null;
-/** 날짜별 일정. 각 일정: {k,href,cal,title,s,e,t0,t1,loc,memo,rec,lock} lock: 고칠 수 없는 까닭 */
+/** 날짜별 일정. 각 일정: {k,href,cal,title,s,e,t0,t1,loc,memo,rec,lock} lock: 고칠 수 없는 까닭, can: 완료 단추를 쓸 수 있는지 */
 export function byDay() {
   if (cache) return cache; cache = { day: new Map(), ev: new Map() };
   for (const o of N.objs.values()) {
     const c = calBy(o.cal); if (!c || !shown(c)) continue; let l; try { l = expand(o.ics, N.from, N.to); } catch { continue; }
     for (const v of l) {
-      Object.assign(v, { closed: want.get(o.href) ?? DONE.test(v.title), k: o.href + '|' + v.rid, href: o.href, cal: c, lock: c.ro ? '이 캘린더는 보기만 할 수 있습니다.' : v.rec ? '반복 일정은 네이버 캘린더에서 고쳐 주세요.' : v.people ? '참석자가 있는 일정은 네이버 캘린더에서 고쳐 주세요.' : '' }); cache.ev.set(v.k, v);
+      Object.assign(v, { closed: want.get(o.href + '|' + v.rid) ?? DONE.test(v.title), can: !c.ro && !v.people, k: o.href + '|' + v.rid, href: o.href, cal: c, lock: c.ro ? '이 캘린더는 보기만 할 수 있습니다.' : v.rec ? '반복 일정의 내용은 네이버 캘린더에서 고쳐 주세요.' : v.people ? '참석자가 있는 일정은 네이버 캘린더에서 고쳐 주세요.' : '' }); cache.ev.set(v.k, v);
       for (let i = 0, n = Math.min(90, diff(v.s, v.e)); i <= n; i++) { const d = add(v.s, i); if (!cache.day.has(d)) cache.day.set(d, []); cache.day.get(d).push(v); }
     }
   }
@@ -163,21 +163,37 @@ export async function remove(href) {
   if (!N.demo) { const o = await latest(href), r = await ask('DELETE', href, o.etag ? { match: o.etag } : {}); if (r.status === 412) throw err('네이버에서 먼저 바뀐 일정이라 지우지 않았습니다.', 'conflict'); if (![200, 204, 404].includes(r.status)) throw refuse(r.status); }
   mine(href); N.objs.delete(href); keep(); emit();
 }
-// 완료: 업무 달력처럼 제목 앞에 [完]. 화면은 바로 바뀌고 네이버 저장은 뒤에서 한다.
-const DONE = /^\s*\[[完완]\]\s*/, want = new Map(), work = new Map(); // want: 주소→바라는 상태
-export const label = (v) => v.title.replace(DONE, '') || v.title, waiting = (href) => want.has(href);
-export function setDone(href, on) {
-  want.set(href, on); emit(); if (work.has(href)) return work.get(href); // 저장하는 사이 또 누르면 마지막 상태만 이어서 저장
-  const p = (async () => {
+// 완료: 업무 달력처럼 제목 앞에 [完]. 화면은 바로 바뀌고 네이버 저장은 뒤에서 한다. 반복 일정은 그 회차만.
+const DONE = /^\s*\[[完완]\]\s*/, want = new Map(), work = new Map(), line = new Map(); // want: 회차→바라는 상태, line: 주소→차례(같은 일정은 한 번에 하나씩 저장)
+export const label = (v) => v.title.replace(DONE, '') || v.title, waiting = (k) => want.has(k);
+const queue = (href, f) => { const p = (line.get(href) || Promise.resolve()).then(f, f); line.set(href, p.catch(() => {})); return p; };
+const sig = (ics, d) => expand(ics, add(d, -400), add(d, 400)).map((v) => [v.s, v.e, v.t0, v.t1, v.title.trim()].join(' ')).sort().join('\n');
+/** 한 회차의 제목 바꾸기. 저장한 뒤 다시 읽어 다른 회차까지 그대로인지 보고, 아니면 원래 내용으로 되돌린다. */
+async function updateOne(v, title) {
+  if (N.demo) { const o = N.objs.get(v.href); return put({ ...o, ics: retitle(o.ics, v, title) }); }
+  const o = await latest(v.href), ics = retitle(o.ics, v, title), r = await ask('PUT', v.href, { body: ics, ...(o.etag ? { match: o.etag } : {}) });
+  if (r.status === 412) { await latest(v.href); throw err('네이버에서 먼저 바뀐 일정입니다.', 'conflict'); } if (![200, 201, 204].includes(r.status)) throw refuse(r.status);
+  let now; try { now = (await getMany(o.cal, [v.href])).get(v.href); } catch { refresh(true).catch(() => {}); throw err('저장된 결과를 확인하지 못했습니다. 새로 받기로 확인해 주세요.', 'unsure'); }
+  if (now && sig(now.ics, v.at.d) === sig(ics, v.at.d)) return put(now);
+  if (!now || sig(now.ics, v.at.d) !== sig(o.ics, v.at.d)) { // 다른 회차까지 달라졌으면 되돌린다
+    const b = await ask('PUT', v.href, { body: resend(o.ics), ...(now ? (now.etag ? { match: now.etag } : {}) : { fresh: 1 }) }).catch(() => ({ status: 0 })), chk = b.status >= 200 && b.status < 300 ? (await getMany(o.cal, [v.href]).catch(() => new Map())).get(v.href) : null;
+    if (!chk || sig(chk.ics, v.at.d) !== sig(o.ics, v.at.d)) { if (chk || now) put(chk || now); throw err('네이버가 이 반복 일정을 다르게 저장했고 되돌리지도 못했습니다. 네이버 캘린더에서 이 일정을 확인해 주세요.', 'broken'); } put(chk);
+  } else put(now);
+  throw err('네이버가 한 회차만 바꾸는 것을 받아 주지 않아 원래대로 두었습니다.', 'one');
+}
+export function setDone(v, on) {
+  const { k, href } = v; want.set(k, on); emit(); if (work.has(k)) return work.get(k); // 저장하는 사이 또 누르면 마지막 상태만 이어서 저장
+  const p = queue(href, async () => {
     try {
-      for (let miss = 0; want.has(href);) {
-        const to = want.get(href), t = parse(N.objs.get(href)?.ics || '')[0]?.title || ''; if (!N.objs.has(href)) throw err('네이버에서 이미 지워진 일정입니다.', 'gone');
-        if (DONE.test(t) !== to) try { await update(href, { title: to ? '[完]' + t : t.replace(DONE, '') }); } catch (e) { if (e.code === 'conflict' && miss++ < 2) continue; throw e; } // 제목 앞만 바꾸므로 새 내용 위에 다시 해도 안전하다
-        if (want.get(href) === to) want.delete(href);
+      for (let miss = 0; want.has(k);) {
+        const to = want.get(k), o = N.objs.get(href), x = o && (v.rec ? expand(o.ics, add(v.s, -1), add(v.e, 1)).find((y) => y.rid === v.rid) : { title: parse(o.ics)[0]?.title || '' }); if (!x) throw err('네이버에서 이미 지워졌거나 옮겨진 일정입니다.', 'gone');
+        const t = x.title, next = to ? '[完]' + t : t.replace(DONE, '');
+        if (DONE.test(t) !== to) try { await (v.rec ? updateOne({ ...x, href }, next) : update(href, { title: next })); } catch (e) { if (e.code === 'conflict' && miss++ < 2) continue; throw e; } // 제목 앞만 바꾸므로 새 내용 위에 다시 해도 안전하다
+        if (want.get(k) === to) want.delete(k);
       }
-    } finally { want.delete(href); work.delete(href); emit(); }
-  })();
-  work.set(href, p); return p;
+    } finally { want.delete(k); work.delete(k); emit(); }
+  });
+  work.set(k, p); return p;
 }
 /** 찾기: 반복 일정은 한 번만(오늘과 가까운 회차) */
 export function find(text) {

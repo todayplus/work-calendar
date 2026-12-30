@@ -23,7 +23,7 @@ export function server(T) { // T: 오늘
     if (m === 'REPORT' && /calendar-query/.test(body)) return ms([...M.ev.keys()].filter((k) => k.startsWith(path)).map((k) => [k, '']));
     if (m === 'REPORT') return ms([...body.matchAll(/<D:href>([^<]+)<\/D:href>/g)].map((x) => x[1]).filter((k) => M.ev.has(k)).map((k) => [k, `<D:getetag>${esc(M.ev.get(k).tag)}</D:getetag><C:calendar-data>${esc(M.ev.get(k).ics)}</C:calendar-data>`]));
     const e = M.ev.get(path);
-    if (m === 'PUT') { if (M.cals[cal]?.ro) return { status: 403, headers: {}, body: '' }; if (h['if-none-match'] === '*' ? e : !e || e.tag !== h['if-match']) return { status: 412, headers: {}, body: '' }; put(cal, body.match(/\r\nUID:(.+)\r\n/)[1], body); return { status: e ? 204 : 201, headers: {}, body: '' }; }
+    if (m === 'PUT') { if (M.cals[cal]?.ro) return { status: 403, headers: {}, body: '' }; if (h['if-none-match'] === '*' ? e : !e || e.tag !== h['if-match']) return { status: 412, headers: {}, body: '' }; const md = M.mode; if (md !== 'stuck') M.mode = ''; if (md === 'one') body = body.replace(/BEGIN:VEVENT(?:(?!END:VEVENT)[\s\S])*RECURRENCE-ID[\s\S]*?END:VEVENT\r\n/g, ''); if (md === 'flat' || md === 'stuck') body = body.replace(/RRULE:.*\r\n/, ''); /* 회차별 수정을 못 받는 서버 흉내 */ put(cal, body.match(/\r\nUID:(.+)\r\n/)[1], body); return { status: e ? 204 : 201, headers: {}, body: '' }; }
     if (m === 'DELETE') { if (!e) return { status: 404, headers: {}, body: '' }; if (e.tag !== h['if-match']) return { status: 412, headers: {}, body: '' }; M.ev.delete(path); M.cals[cal].rev++; return { status: 204, headers: {}, body: '' }; }
     return { status: 404, headers: {}, body: '' };
   };

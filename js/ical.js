@@ -95,7 +95,7 @@ export function expand(ics, from, to) {
     const b0 = plus(a, Math.max(0, len)), S = kst(a), E = kst(b0);
     let e = E.d, t1 = E.t; if (!a.t) e = E.d > S.d ? add(E.d, -1) : S.d; else if (t1 === '00:00' && e > S.d) { e = add(e, -1); t1 = '24:00'; }
     if (e < from || S.d > to) return;
-    out.push({ title: v.title || '(제목 없음)', s: S.d, e, t0: S.t, t1: a.t ? t1 : '', loc: v.loc || '', memo: v.memo || '', rec, people: v.people, rid });
+    out.push({ title: v.title || '(제목 없음)', s: S.d, e, t0: S.t, t1: a.t ? t1 : '', loc: v.loc || '', memo: v.memo || '', rec, people: v.people, rid, at: a });
   };
   const used = new Set();
   for (const v of all) {
@@ -119,8 +119,8 @@ export function build(f, uid) {
     ...(f.loc ? [`LOCATION:${escT(f.loc)}`] : []), ...(f.memo ? [`DESCRIPTION:${escT(f.memo)}`] : []), 'SEQUENCE:0', 'END:VEVENT', 'END:VCALENDAR']);
 }
 /** 바뀐 항목만 갈아 끼운다(알림 등 앱이 모르는 줄은 그대로 둔다). f에 있는 것만 고친다. */
-export function patch(ics, f) {
-  const L = lines(ics), i0 = L.findIndex((l) => /^BEGIN:VEVENT$/i.test(l)); let depth = 0; const drop = new Set(), put = [], seq = { n: 0 };
+export function patch(ics, f, from = -1) { // from: 고칠 VEVENT가 시작하는 줄(없으면 첫 번째)
+  const L = lines(ics), i0 = from >= 0 ? from : L.findIndex((l) => /^BEGIN:VEVENT$/i.test(l)); let depth = 0; const drop = new Set(), put = [], seq = { n: 0 };
   const has = (k) => k in f, kill = (n) => (n === 'SUMMARY' && has('title')) || (n === 'LOCATION' && has('loc')) || (['DESCRIPTION', 'X-ALT-DESC'].includes(n) && has('memo')) || (['DTSTART', 'DTEND', 'DURATION'].includes(n) && has('s')) || ['DTSTAMP', 'LAST-MODIFIED', 'SEQUENCE'].includes(n);
   let i1 = -1;
   for (let i = i0 + 1; i < L.length; i++) { if (/^END:VEVENT$/i.test(L[i])) { i1 = i; break; } if (/^BEGIN:/i.test(L[i])) { depth++; continue; } if (/^END:/i.test(L[i])) { depth--; continue; } if (depth) continue; const n = L[i].match(/^[\w-]+/)?.[0].toUpperCase(); if (n === 'SEQUENCE') seq.n = +L[i].split(':')[1] || 0; if (kill(n)) drop.add(i); }
@@ -130,4 +130,27 @@ export function patch(ics, f) {
   const tz = has('s') && f.t0 && !L.some((l) => /^TZID:Asia\/Seoul$/i.test(l)) ? VTZ : [];
   return join([...L.slice(0, i0), ...tz, L[i0], ...put, ...L.slice(i0 + 1).filter((_, i) => !drop.has(i + i0 + 1))]);
 }
+const blocks = (L) => { const out = []; let i0 = -1; L.forEach((l, i) => { if (/^BEGIN:VEVENT$/i.test(l)) i0 = i; else if (/^END:VEVENT$/i.test(l) && i0 >= 0) { out.push([i0, i]); i0 = -1; } }); return out.map(([a, b]) => ({ a, b, v: parse(L.slice(a, b + 1).join('\n'))[0] })).filter((x) => x.v); };
+/** 반복 일정의 한 회차(rid)만 제목을 바꾼다. 원본은 그대로 두고 그 회차의 예외를 만든다. 원래 제목으로 돌아가 원본과 같아지면 예외를 지운다. */
+export function retitle(ics, occ, title) {
+  const L = lines(ics), B = blocks(L), own = B.find((x) => x.v.rid && key(x.v.rid) === occ.rid), m = B.find((x) => !x.v.rid);
+  if (own) {
+    const o = own.v, s = m?.v, len = (v) => (v.b ? at(v.b) - at(v.a) : (v.dur || 0) * 60e3);
+    if (s && title === s.title && key(o.a) === occ.rid && len(o) === len(s) && (o.loc || '') === (s.loc || '') && (o.memo || '') === (s.memo || '')) return join([...L.slice(0, own.a), ...L.slice(own.b + 1)]);
+    return patch(ics, { title }, own.a);
+  }
+  if (!m) throw new Error('이 반복 일정은 형식을 읽을 수 없어 고칠 수 없습니다.');
+  const move = diff(m.v.a.d, occ.at.d), shift = (l) => { const i = l.lastIndexOf(':'), v = l.slice(i + 1), d = when(v).d; return l.slice(0, i + 1) + cd(add(d, move)) + v.slice(8); };
+  const body = []; let depth = 0, start = '', seqn = 0;
+  for (const l of L.slice(m.a + 1, m.b)) {
+    if (/^BEGIN:/i.test(l)) depth++; const inner = depth > 0; if (/^END:/i.test(l)) depth--; if (inner) { body.push(l); continue; } // 알림은 그대로 옮긴다
+    const n = l.match(/^[\w-]+/)?.[0].toUpperCase() || '';
+    if (n === 'DTSTART') start = shift(l); else if (n === 'DTEND') body.push(shift(l)); else if (n === 'SEQUENCE') seqn = +l.split(':')[1] || 0;
+    else if (!/^(RRULE|RDATE|EXDATE|EXRULE|SUMMARY|DTSTAMP|LAST-MODIFIED|X-.*(LUNAR|RECUR|REPEAT).*)$/.test(n)) body.push(l);
+  }
+  const t = stamp(), ex = ['BEGIN:VEVENT', start.replace(/^DTSTART/i, 'RECURRENCE-ID'), start, `SUMMARY:${escT(title)}`, `DTSTAMP:${t}`, `LAST-MODIFIED:${t}`, `SEQUENCE:${seqn}`, ...body, 'END:VEVENT'], end = B.at(-1).b;
+  return join([...L.slice(0, end + 1), ...ex, ...L.slice(end + 1)]);
+}
+/** 받은 내용을 그대로 다시 보낼 때: XML을 거치며 바뀐 줄바꿈을 규격(CRLF)대로 */
+export const resend = (ics) => join(lines(ics));
 export { valid };
