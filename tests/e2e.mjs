@@ -103,6 +103,27 @@ await step('같은 통지서를 다시 넣으면 중복 등록을 막는다', as
   const [fc] = await Promise.all([pg.waitForEvent('filechooser'), pg.click('[data-pdf]').then(() => pg.click('.dropzone'))]); await fc.setFiles({ name: '통지서.pdf', mimeType: 'application/pdf', buffer });
   await pg.waitForSelector('text=이미 열린 [기일]'); assert.equal(await pg.isDisabled('#nGo'), true); await pg.click('dialog [data-close]');
 });
+const picture = async (html) => { const a = await ctx.newPage(); await a.setViewportSize({ width: 794, height: 1100 }); await a.setContent(html); const png = await a.screenshot({ scale: 'device' }); await a.setContent(`<style>@page{margin:0}body{margin:0}</style><img style="width:794px" src="data:image/png;base64,${png.toString('base64')}">`); const b = await a.pdf({ width: '794px', height: '1100px' }); await a.close(); return b; };
+const give = async (name, buffer, p = pg) => { const [fc] = await Promise.all([p.waitForEvent('filechooser'), p.click('.dropzone')]); await fc.setFiles({ name, mimeType: 'application/pdf', buffer }); };
+await step('글자 정보가 없는 통지서(그림)도 글자를 인식해 채운다', async () => {
+  const b = await picture(NOTICE.replace('15px', '19px')); await pg.click('[data-pdf]'); await give('스캔.pdf', b); await pg.waitForSelector('text=글자를 인식했습니다', { timeout: 60000 });
+  assert.equal(await pg.inputValue('[data-d=기일]'), plus(58)); assert.match(await pg.inputValue('#nMemo'), /^10-2026-0123456\n/); assert.ok((await pg.textContent('dialog .roll')).includes('SP26-901')); await pg.screenshot({ path: OUT + '/ocr.png' }); await pg.click('dialog [data-close]');
+});
+await step('우선심사결정서: 새 일정 없이 사건 메모에 경과', async () => {
+  put({ id: 'ccccc3', summary: '[完][홍길동][우선심사]SP26-901_가온테크(김하늘 대표)_시험용 급수 장치', description: '<p>10-2026-0123456</p><p>26.9.1(화) 우선심사신청서 제출</p>', ...all(plus(-20)) }); await pg.click('#pill'); await pg.waitForTimeout(500); const n = G.ev.size;
+  await pg.click('[data-pdf]'); await give('10-2026-0123456_가온테크_우선심사결정서.pdf', await picture('<h1>&nbsp;</h1>')); await pg.waitForSelector('text=우선심사결정서 기록', { timeout: 60000 }); assert.equal(await pg.locator('dialog .roll input:checked').count(), 1); await pg.screenshot({ path: OUT + '/record.png' });
+  await pg.click('#cGo'); await pg.waitForTimeout(900); assert.equal(G.ev.size, n); assert.match(G.ev.get('ccccc3').description, /우선심사신청서 제출<\/p>[\s\S]*우선심사결정<\/p>$/);
+});
+await step('통지서 창을 앱 밖으로 꺼내기, 다시 넣기, 다음에도 밖에서 열기', async () => {
+  const tmp = await ctx.newPage(); await tmp.setContent(NOTICE); const buffer = await tmp.pdf(); await tmp.close(); const pop = () => pg.waitForEvent('popup');
+  await pg.click('[data-pdf]'); await give('하나.pdf', buffer); await pg.waitForSelector('#nBody'); await pg.fill('#nBody', '적던 내용'); let [w] = await Promise.all([pop(), pg.click('dialog .popbtn')]); await w.waitForSelector('#nBody'); assert.equal(await w.inputValue('#nBody'), '적던 내용'); assert.equal(await pg.locator('dialog').count(), 0);
+  await w.waitForTimeout(400); await w.screenshot({ path: OUT + '/pop.png' }); assert.ok(await w.evaluate(() => { const d = document.querySelector('dialog').getBoundingClientRect(); return document.compatMode === 'CSS1Compat' && Math.abs(d.width - innerWidth) < 2 && Math.abs(d.height - innerHeight) < 2 && getComputedStyle(document.querySelector('.primary')).backgroundColor !== 'rgb(239, 239, 239)'; }), '꺼낸 창 모양'); await pg.click('[data-tab=dash]'); await pg.click('[data-tab=cal]'); // 앱은 뒤에서 그대로 쓴다
+  await w.click('[data-g=최후]'); assert.ok((await w.textContent('[data-o=기일]')).includes('[최후]')); await Promise.all([w.waitForEvent('close'), w.click('.popbtn >> nth=-1')]); assert.equal(await pg.inputValue('#nBody'), '적던 내용'); assert.equal(await pg.evaluate(() => document.querySelector('dialog').matches(':modal')), true);
+  [w] = await Promise.all([pop(), pg.click('dialog .popbtn')]); await w.waitForSelector('#nBody'); await w.click('dialog [data-close]'); await Promise.all([w.waitForEvent('close'), w.click('dialog [data-close]')]); await pg.waitForTimeout(200);
+  [w] = await Promise.all([pop(), pg.click('[data-pdf]')]); await w.waitForSelector('.dropzone'); await give('둘.pdf', buffer, w); await w.waitForSelector('#nBody', { timeout: 15000 }); assert.equal(await pg.locator('dialog').count(), 0); await pg.click('[data-pdf]'); await pg.waitForTimeout(300); assert.equal(await w.locator('dialog').count(), 1);
+  await w.check('[data-on=OA검토]'); const n = G.ev.size; await Promise.all([w.waitForEvent('close'), w.click('#nGo')]); await pg.waitForTimeout(1000); assert.equal(G.ev.size, n + 1); await pg.click('#toast button'); await pg.waitForTimeout(500);
+  [w] = await Promise.all([pop(), pg.click('[data-pdf]')]); await w.waitForSelector('.dropzone'); await w.close(); await pg.waitForTimeout(300); assert.equal(await pg.locator('dialog').count(), 0); await pg.evaluate(async () => (await import('/js/ui.js')).savePref({ popOut: false }));
+});
 await step('주간업무보고서: 미리보기·고치기·줄 빼기·저장·맞추기', async () => {
   await pg.click('[data-tab=dash]'); await pg.click('[data-week]'); const f = pg.frameLocator('#wF'); await f.locator('.doc-title').waitFor(); await pg.waitForTimeout(300);
   const rows = await f.locator('tbody tr').count(); assert.ok(rows > 2); await f.locator('td[data-f=etc]').first().fill('고친 비고'); await f.locator('td.x button').last().click(); await pg.waitForTimeout(300); assert.equal(await f.locator('tbody tr').count(), rows - 1);

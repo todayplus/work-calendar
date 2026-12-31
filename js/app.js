@@ -3,7 +3,7 @@ import * as auth from './auth.js';
 import { AUTO_SYNC_MS } from './config.js';
 import { parseQuick } from './rules.js';
 import { today, plusMin, nowTime } from './dates.js';
-import { $, $$, toast, pref, savePref, ls, esc } from './ui.js';
+import { $, $$, toast, pref, savePref, ls, esc, keepHost, popFiles, popped } from './ui.js';
 import * as cal from './calendar.js';
 import * as dash from './dashboard.js';
 import * as naver from './naverui.js';
@@ -76,11 +76,13 @@ document.addEventListener('keydown', (e) => {
 const hasFile = (e) => [...(e.dataTransfer?.types || [])].includes('Files');
 let dragT = 0; const fileDrag = (on) => { clearTimeout(dragT); document.body.classList.toggle('filedrag', on); if (on) dragT = setTimeout(() => fileDrag(false), 800); }; // 창 밖으로 나가거나 취소하면 dragover가 끊긴다
 document.addEventListener('dragover', (e) => { if (hasFile(e)) { e.preventDefault(); fileDrag(!$('dialog[open]:not(.dropdlg)')); } });
-document.addEventListener('drop', (e) => {
-  if (!hasFile(e)) return; e.preventDefault(); fileDrag(false);
-  const f = [...e.dataTransfer.files].filter((x) => /\.pdf$/i.test(x.name)); if (!f.length) return toast('PDF 파일만 넣을 수 있습니다.');
-  if (!S.set.work) return toast('먼저 구글 캘린더를 연결해 주세요.'); if ($('dialog[open]:not(.dropdlg)')) return; $('dialog.dropdlg')?.close(); openNotices(f);
-});
+function dropped(files, open) {
+  open ||= popped();
+  const f = files.filter((x) => /\.pdf$/i.test(x.name)); if (!f.length) return toast('PDF 파일만 넣을 수 있습니다.');
+  if (!S.set.work) return toast('먼저 구글 캘린더를 연결해 주세요.'); if (open && !open.matches('.dropdlg')) return toast('지금 연 통지서를 먼저 등록하거나 닫아 주세요.'); keepHost(true); open?.close(); openNotices(f);
+}
+popFiles(dropped);
+document.addEventListener('drop', (e) => { if (!hasFile(e)) return; e.preventDefault(); fileDrag(false); dropped([...e.dataTransfer.files], $('dialog[open]:not(.dropdlg)') || $('dialog.dropdlg')); });
 
 async function start() {
   applyTheme(); cal.bind(); dash.bind(); naver.bind(); onChange((w) => { status(); if (w === 'data') draw(); });

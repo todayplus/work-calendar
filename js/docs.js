@@ -5,18 +5,24 @@ import * as O from './oa.js';
 import * as W from './weekly.js';
 import * as D from './order.js';
 import { today, add, short, dday, valid } from './dates.js';
-import { $, $$, esc, icon, dialog, toast, pref, savePref } from './ui.js';
+import { $, $$, esc, icon, dialog, toast, pref, savePref, keepHost } from './ui.js';
 import { nextWork, tag } from './calendar.js';
-import { myTag, relogin, openDetail } from './editor.js';
+import { myTag, relogin, openDetail, undoable } from './editor.js';
 
 // ---------- 의견제출통지서 ----------
-export async function notices(files) { for (const f of files) await one(f, files.length); }
+export async function notices(files) { keepHost(true); try { for (const f of files) await one(f); } finally { keepHost(false); } }
 async function one(file) {
   toast(`${file.name} 읽는 중…`, '', null, 60000);
   let p, err = '';
-  try { const lines = await O.readPdf(file); p = O.parseNotice(lines); if (!lines.length) err = '글자가 들어 있지 않은 PDF(스캔본)라 읽지 못했습니다. 값을 직접 넣어 주세요.'; else if (!p.kind) err = '의견제출통지서가 아닌 것 같습니다. 값을 확인해 주세요.'; else if (p.kind === '거절결정서') err = '거절결정서입니다. 제출기일 대신 재심사·심판 청구기일을 직접 넣어 주세요.'; }
+  try {
+    const lines = await O.readPdf(file, (m) => toast(m, '', null, 90000)); p = O.parseNotice(lines, file.name);
+    if (O.recordText(p.kind)) return record(file, p);
+    if (!p.kind) err = '의견제출통지서가 아닌 것 같습니다. 값을 확인해 주세요.'; else if (lines.ocr) err = p.clash ? `제출기일이 서로 다르게 읽혀(${p.clash.map(short).join(', ')}) 비워 두었습니다. 통지서를 보고 넣어 주세요.` : '글자 정보가 없는 PDF라 그림에서 글자를 인식했습니다. 제출기일과 출원번호를 통지서와 맞춰 보세요.' + (p.read ? ` 문서에서는 출원번호가 ${p.read}로 읽혀 파일 이름의 번호를 썼습니다.` : ''); else if (p.kind === '거절결정서') err = '거절결정서입니다. 제출기일 대신 재심사·심판 청구기일을 직접 넣어 주세요.'; }
   catch (e) { toast(/password/i.test(e.name + e.message) ? '암호가 걸린 PDF는 열 수 없습니다.' : `PDF를 읽지 못했습니다: ${e.message}`, '', null, 9000); return; }
-  toast(err || `${file.name}을 읽었습니다`, '', null, err ? 9000 : 2500);
+  return form(file, p, err);
+}
+function form(file, p, err) {
+  toast(`${file.name}을 읽었습니다`, '', null, 2500);
   const views = [...S.view.values()].filter((v) => v.cal === S.set.work), { sure, maybe, all } = O.findCase(p, views, S.memos);
   const clean = (v) => R.setDue(v.body, '').replace(/\[(?:SP|SD)\d{2}-\d{3}[^\]]*\]/g, '').replace(/[-/]우선심사(?:신청)?$/, '').trim();
   const cases = [...sure.map((v) => ({ v, body: clean(v), why: '출원번호 일치' })), ...maybe.map((v) => ({ v, body: clean(v), why: '명칭이 같음' }))].filter((c, i, a) => a.findIndex((x) => x.body === c.body) === i).slice(0, 6);
@@ -26,6 +32,7 @@ async function one(file) {
   for (const t of ['OA검토', '기일']) if (dup(t)) f.on[t] = false;
   const title = (t) => R.composeTitle({ staff: myTag(), typeTag: t, tags: f.tags, body: f.body });
   return new Promise((done) => {
+    if (err && p.missing.length && p.kind) err += ` 찾지 못한 값: ${p.missing.join(', ')}.`;
     const d = dialog(`<form method="dialog"><header><h2>의견제출통지서 등록</h2><button type="button" class="iconbtn" data-close aria-label="닫기">${icon('x')}</button></header><div class="scroll">
       ${err ? `<p class="note">${esc(err)}</p>` : p.missing.length ? `<p class="note">찾지 못한 값이 있습니다: ${p.missing.join(', ')}. 통지서를 보고 채워 주세요.</p>` : ''}
       <p class="sub">${esc(file.name)}${p.sent ? ` · 발송 ${short(p.sent)}` : ''}${p.applicant ? ` · ${esc(p.applicant)}` : ''}</p>
@@ -34,7 +41,7 @@ async function one(file) {
       <div class="chips" style="margin-top:10px">${['디자인', '최후', '부분', '재심사'].map((t) => `<button type="button" data-g="${t}">${esc(R.tagName(t))}</button>`).join('')}</div>
       ${['OA검토', '기일'].map((t) => `<div class="pair"><div class="row"><label class="check"><input type="checkbox" data-on="${t}" ${f.on[t] ? 'checked' : ''}><b>[${esc(R.tagName(t))}]</b> ${t === '기일' ? '제출기일' : '검토할 날'}</label><input type="date" data-d="${t}" value="${t === '기일' ? f.due : f.oa}" aria-label="${t} 날짜"></div>${dup(t) ? `<p class="warn">이미 열린 [${t}] 일정이 ${short(dup(t).s)}에 있어 꺼 두었습니다. <button type="button" class="textbtn" data-see="${esc(dup(t).k)}">보기</button></p>` : ''}<output data-o="${t}"></output></div>`).join('')}
       <label class="fld"><span>두 일정에 함께 넣을 메모</span><textarea id="nMemo" rows="9">${esc(f.memo)}</textarea></label></div>
-      <footer><span class="grow sub" id="nInfo"></span><button class="primary" id="nGo"></button></footer></form>`, 'edit');
+      <footer><span class="grow sub" id="nInfo"></span><button class="primary" id="nGo"></button></footer></form>`, 'edit', true);
     const paint = () => {
       for (const b of $$('[data-g]', d)) b.setAttribute('aria-pressed', f.tags.includes(b.dataset.g));
       for (const o of $$('[data-o]', d)) o.textContent = title(o.dataset.o);
@@ -61,6 +68,31 @@ async function one(file) {
       d.close(); relogin(); toast(`${Object.keys(f.on).filter((t) => f.on[t]).map((t) => `[${t}]`).join('와 ')} 일정을 등록했습니다`, '실행취소', () => made.forEach((k) => remove(k)), 8000);
     });
     d.addEventListener('close', () => done()); paint();
+  });
+}
+
+/** 기일이 없는 문서(우선심사결정서, 등록결정서 등): 새 일정을 만들지 않고 그 사건 일정의 메모에 경과 한 줄을 적는다. */
+function record(file, p) {
+  const text = O.recordText(p.kind), views = [...S.view.values()].filter((v) => v.cal === S.set.work), found = O.findCase(p, views, S.memos);
+  let list = [...found.all]; if (!list.length) list = views.filter((v) => found.maybe.some((m) => m.body === v.body)); list.sort((a, b) => b.s.localeCompare(a.s)); // 최근 것부터
+  const pick = p.kind === '우선심사결정서' ? list.find((v) => v.type === '우선심사') : null, first = pick || list.find((v) => !v.closed) || list[0], on = new Set(first ? [first.k] : []);
+  if (['OA검토', '기일'].includes(first?.type)) for (const v of list) if (!v.closed && ['OA검토', '기일'].includes(v.type)) on.add(v.k);
+  const has = (v, line) => (S.memos.get(v.k) || '').split('\n').some((l) => l.trim() === line); toast(`${file.name}을 읽었습니다`, '', null, 2500);
+  return new Promise((done) => {
+    const d = dialog(`<form method="dialog"><header><h2>${esc(p.kind)} 기록</h2><button type="button" class="iconbtn" data-close aria-label="닫기">${icon('x')}</button></header><div class="scroll">
+      <p class="note">${esc(p.kind)}는 제출기일이 없어 일정을 새로 만들지 않고, 고른 일정의 메모 끝에 경과를 적습니다.</p>
+      <p class="sub">${esc(file.name)}${p.appNo ? ` · ${esc(p.appNo)}` : ''}</p>
+      <div class="grid2"><label class="fld"><span>날짜${p.sent ? ' (발송일)' : ''}</span><input type="date" id="cD" value="${p.sent || today()}"></label><label class="fld"><span>경과</span><input id="cT" value="${esc(text)}" autocomplete="off"></label></div>
+      <h3 style="margin-top:14px">적을 일정</h3>${list.length ? `<ul class="roll">${list.slice(0, 12).map((v) => `<li><label><input type="checkbox" value="${esc(v.k)}" ${on.has(v.k) ? 'checked' : ''}><span>${tag(v)} ${esc(v.body)} <small>${short(v.s)}${v.closed ? ' · 완료' : ''}</small></span></label></li>`).join('')}</ul>` : `<p class="warn">캘린더에서 ${p.appNo ? `출원번호 ${esc(p.appNo)}가 적힌` : '같은 사건의'} 일정을 찾지 못했습니다.</p>`}</div>
+      <footer><button type="button" class="textbtn" data-oa>의견제출통지서로 등록</button><span class="grow"></span><button class="primary" id="cGo"></button></footer></form>`, 'edit', true);
+    let next = null; const line = () => R.logLine($('#cD', d).value, $('#cT', d).value.trim()), picked = () => $$('input[type=checkbox]:checked', d).map((i) => list.find((v) => v.k === i.value));
+    const paint = () => { const n = picked().filter((v) => !has(v, line())).length; $('#cGo', d).textContent = n || !picked().length ? `${n}건에 기록` : '이미 적혀 있음'; $('#cGo', d).disabled = !n; };
+    d.addEventListener('input', paint); $('[data-oa]', d).onclick = () => { next = () => form(file, p, '제출기일과 거절이유를 직접 넣어 주세요.'); d.close(); };
+    $('form', d).addEventListener('submit', (e) => {
+      e.preventDefault(); if (!valid($('#cD', d).value) || !$('#cT', d).value.trim()) return toast('날짜와 경과를 적어 주세요.');
+      const l = line(), backs = picked().filter((v) => !has(v, l)).map((v) => [v.k, update(v.k, {}, { append: [l] })]); d.close(); undoable(`메모에 적었습니다: ${l}`, backs);
+    });
+    d.addEventListener('close', () => done(next?.())); paint();
   });
 }
 

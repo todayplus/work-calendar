@@ -4,12 +4,12 @@ import * as auth from './auth.js';
 import { APP_VERSION } from './config.js';
 import * as R from './rules.js';
 import { today, add, ko, short, dday, diff, plusMin, valid, monthEnd, addMonths } from './dates.js';
-import { $, $$, esc, icon, dialog, toast, pref, savePref, ls, tryClose } from './ui.js';
+import { $, $$, esc, icon, dialog, toast, pref, savePref, ls, tryClose, keepHost, hostOn, popped } from './ui.js';
 import { card, tag, nextWork, st as calSt, render as renderCal, rolls, overdue, onDay } from './calendar.js';
 
 // 저장을 누르는 순간 로그인이 끊겨 있으면 그 클릭으로 다시 잇는다(저장은 기기에 먼저 된다).
-export const relogin = () => { if (!S.demo && auth.connected() && !auth.token() && navigator.onLine !== false) connect().then(sync).catch(() => {}); };
-const undoable = (msg, backs) => { relogin(); toast(msg, '실행취소', () => { for (const [k, b] of backs) if (b) update(k, b.patch, b.memo); }); };
+export const relogin = () => { if (!S.demo && !hostOn() && auth.connected() && !auth.token() && navigator.onLine !== false) connect().then(sync).catch(() => {}); };
+export const undoable = (msg, backs) => { relogin(); toast(msg, '실행취소', () => { for (const [k, b] of backs) if (b) update(k, b.patch, b.memo); }); };
 export const myTag = () => S.set.staff || (calOf(S.set.work)?.name.match(/^([가-힣]{3})/) || [])[1] || (S.demo ? '홍길동' : '');
 const nm = (v) => (v.client && v.client !== v.name ? v.client + ' ' : '') + v.name;
 const cut = (s, n = 26) => (s.length > n ? s.slice(0, n) + '…' : s);
@@ -204,13 +204,14 @@ export function openEdit(init = {}) {
 
 // 무거운 기능은 쓸 때만 불러온다.
 const docs = (f, ...a) => import('./docs.js').then((m) => m[f](...a)).catch((e) => toast(navigator.onLine === false ? '이 기능은 처음 한 번 인터넷 연결이 필요합니다.' : `열지 못했습니다: ${e.message}`));
-const chooseNotice = (then) => { const i = Object.assign(document.createElement('input'), { type: 'file', accept: 'application/pdf,.pdf', multiple: true }); i.onchange = () => { if (i.files.length) { then?.(); openNotices([...i.files]); } }; i.click(); };
+const chooseNotice = (then, doc = document) => { const i = Object.assign(doc.createElement('input'), { type: 'file', accept: 'application/pdf,.pdf', multiple: true }); i.onchange = () => { if (i.files.length) { then?.(); openNotices([...i.files]); } }; i.click(); };
 /** 통지서 등록: 마우스를 쓰는 기기에서는 끌어다 놓는 칸을 먼저 연다(놓는 처리는 app.js). 휴대폰은 바로 파일 고르기. */
 export function pickNotice() {
+  if (popped(true)) return toast('꺼낸 창에 통지서 등록이 열려 있습니다.');
   if (!matchMedia('(hover:hover) and (pointer:fine)').matches) return chooseNotice();
-  const d = dialog(`<header><h2>의견제출통지서 등록</h2><button type="button" class="iconbtn" data-close aria-label="닫기">${icon('x')}</button></header>
-    <div class="scroll"><button type="button" class="dropzone" autofocus>${icon('doc')}<b>통지서 PDF를 여기에 끌어다 놓으세요</b><span>또는 눌러서 파일 고르기</span></button><p class="sub">여러 개를 한 번에 넣을 수 있습니다. 읽은 내용을 확인한 뒤에 등록됩니다. 파일은 이 기기 안에서만 읽습니다.</p></div>`, 'dropdlg');
-  $('.dropzone', d).onclick = () => chooseNotice(() => d.close());
+  const d = dialog(`<header><h2>통지서 등록</h2><button type="button" class="iconbtn" data-close aria-label="닫기">${icon('x')}</button></header>
+    <div class="scroll"><button type="button" class="dropzone" autofocus>${icon('doc')}<b>통지서 PDF를 여기에 끌어다 놓으세요</b><span>또는 눌러서 파일 고르기</span></button><p class="sub">여러 개를 한 번에 넣을 수 있습니다. 읽은 내용을 확인한 뒤에 등록됩니다. 파일은 이 기기 안에서만 읽습니다. 우선심사결정서·등록결정서를 넣으면 그 사건 메모에 경과로 적습니다.</p></div>`, 'dropdlg', true);
+  $('.dropzone', d).onclick = () => chooseNotice(() => { keepHost(true); d.close(); }, d.ownerDocument); // 꺼낸 창에서 누르면 그 창에서 파일을 고른다
 }
 export const openNotices = (files) => docs('notices', files);
 export const openWeekly = () => docs('weekly');

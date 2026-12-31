@@ -1,6 +1,6 @@
 // 실행: node tests/oa.test.mjs  (통지서 내용은 모두 지어낸 예시)
 import assert from 'node:assert/strict';
-import { parseNotice, noticeMemo, findCase, newBody, toLines } from '../js/oa.js';
+import { parseNotice, tidy, recordText, noticeMemo, findCase, newBody, toLines } from '../js/oa.js';
 let n = 0; const t = (name, f) => { f(); n++; };
 const doc = (o = {}) => `${o.no || '10-2026-0123456'}
 발송번호: 9-5-2026-000000001 수신 서울특별시 어딘가 (가
@@ -34,6 +34,13 @@ const P = (o) => parseNotice(doc(o));
 t('기본 값', () => { const p = P(); assert.deepEqual([p.kind, p.appNo, p.appDate, p.sent, p.due, p.applicant, p.name, p.laws, p.team, p.examiner, p.tel, p.right, p.final, p.partial, p.missing], ['의견제출통지서', '10-2026-0123456', '2026-08-31', '2026-12-01', '2027-02-01', '주식회사 가온테크', '토양 수분을 이용한 자동 급수 장치 및 그 제어 방법', ['29.2'], '건설기술심사과', '김하늘', '042-481-0000', '특허', false, false, []]); });
 t('여러 조문과 일부 청구항', () => { const p = P({ rows: '1 청구항 제1항, 제3항, 제5-7항 특허법 제29조제1항제2호, 제29조제2항\n2 청구항 제2항, 제4항 특허법 제42조제4항제1호 및 제2호' }); assert.deepEqual(p.laws, ['29.1.2', '29.2', '42.4.1', '42.4.2']); assert.equal(p.partial, true); });
 t('나눠 적었지만 전부 거절', () => assert.equal(P({ rows: '1 청구항 제1-5항 특허법 제29조제2항\n2 청구항 제6항 내지 제10항 특허법 제29조제2항' }).partial, false));
+t('글자 인식 결과: 띄어진 항목 이름과 군더더기를 다듬어 같은 값을 얻는다', () => {
+  const L = ['10-2026-0123456', '발송번호: 9-5-2026-000000001', '발송일자: 2026.12. 01.', '제출기일: 2027.02.01.', '지 식 재 산 처', '@) =조', '출 원 인 _성 . 명 주식회사 가온테크 (특허고객번호: 120000000000)', '출 원 번 호 10-2026-0123456', '출 원 일 사 2026.08.31.', '발 명 의 명 _칭 시험용 급수 장치 및', '제어 방법', '1. 이 출원에 대한 심사결과 다음과 같은 거절이유가 있어 특허법 제63소에 따라 이를 통지', '하오니 상기 제출기일(2027.02.01.)까지 의견서를 제출하여 주시기 바랍니다.', '[심사결과]', '심사 대상 청구항 : 제1-10항', '이 출원의 거절이유가 있는 부분과 관련 법조항', '1 ，|청구항 전항 특허법 제29조제2한', '[구체적인 거절이유]', '건설기술심사과 _심사관 김하늘 _ ㅇ ㅣ', '<< 안내 >', '지식재산처 건설기술심사과 않042-481-0000(대표번호)로 문의'];
+  const p = parseNotice(Object.assign(tidy(L), { ocr: true })); assert.deepEqual([p.kind, p.appNo, p.sent, p.due, p.appDate, p.applicant, p.name, p.laws, p.partial, p.team, p.examiner, p.tel], ['의견제출통지서', '10-2026-0123456', '2026-12-01', '2027-02-01', '2026-08-31', '주식회사 가온테크', '시험용 급수 장치 및 제어 방법', ['29.2'], false, '건설기술심사과', '김하늘', '042-481-0000']);
+  L[12] = L[12].replace('2027.02.01', '2027.02.07'); const q = parseNotice(Object.assign(tidy(L), { ocr: true })); assert.equal(q.due, '', '제출기일이 서로 다르면 비운다'); assert.deepEqual(q.clash, ['2027-02-01', '2027-02-07']);
+});
+t('문서 종류와 출원번호: 못 읽으면 파일 이름에서', () => { const k = (n, l = []) => { const p = parseNotice(l, n); return [p.kind, p.appNo, recordText(p.kind)]; }; assert.deepEqual(k('10-2026-0123456_가온테크_우선심사결정서.pdf'), ['우선심사결정서', '10-2026-0123456', '우선심사결정']); assert.deepEqual(k('a.pdf', ['특 허 결 정 서', '출원번호 10-2026-0123456']), ['등록결정서', '10-2026-0123456', '등록결정']); assert.deepEqual(k('의견제출통지서.pdf'), ['의견제출통지서', '', '']); assert.deepEqual(k('메모.pdf'), ['', '', '']); const o = parseNotice(Object.assign(['출원번호 10-2026-0123459'], { ocr: true }), '10-2026-0123456_가온테크_우선심사결정서.pdf'); assert.deepEqual([o.appNo, o.read], ['10-2026-0123456', '10-2026-0123459']); });
+t('경과로 적은 우선심사결정도 다음 머리말에 이어진다', () => assert.ok(noticeMemo(P({}), '26.12.4(금) 우선심사결정').includes('\n2026.12.04 우선심사결정\n')));
 t('최후', () => { const p = P({ extra: '이 통지는 최후거절이유통지에 해당합니다.' }); assert.equal(p.final, true); assert.equal(noticeMemo(p, '2026.10.02 우선심사결정'), '10-2026-0123456\n2026.08.31 출원\n2026.10.02 우선심사결정\n최후\n29.2\n건설기술심사과 김하늘 심사관(042-481-0000)\n제출기일 : 27.2.1(월)'); });
 t('디자인', () => { const p = P({ no: '30-2026-0001234', title: '디자인의 대상이 되는 물품 키링', rows: '1 전부 디자인보호법 제33조제1항 공업상 이용할 수 있는' }); assert.deepEqual([p.right, p.name, p.laws], ['디자인', '키링', ['공업상 이용가능성']]); });
 t('다른 문서·글자 없는 PDF', () => { assert.equal(parseNotice(['견적서', '합계 100원']).kind, ''); assert.equal(parseNotice([]).missing.length, 4); });

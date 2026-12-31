@@ -95,6 +95,9 @@ dialog.wide-dlg{width:min(1400px,calc(100vw - 24px));height:min(94dvh,1100px);ma
 
 .tagman section+section{margin-top:18px}.tagman h4{font-size:13.5px;margin:14px 0 2px;color:var(--ink2)}.tagman li{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:4px 0;border-top:1px solid var(--line)}.tagman li input{flex:1 1 90px;width:auto;border-color:transparent;font-weight:600}.tagman li input:hover,.tagman li input:focus{border-color:var(--line)}.tagman li.off input{color:var(--ink2);text-decoration:line-through}.tagman li select,.tagman .as{flex:none;width:92px;min-height:34px;padding:4px 6px;font-size:13.5px}.tagman .as{color:var(--ink2);line-height:26px}.tagman li small{flex:none;width:42px;text-align:right;color:var(--ink2)}.tagman .up .ic{transform:rotate(90deg)}.tagman .textbtn{flex:none;min-width:48px}.sw2{border:0;background:none;padding:4px;min-height:30px;flex:none}.pal{display:flex;flex-wrap:wrap;gap:2px;flex:1 1 100%}.pal [aria-pressed=true]{outline:2px solid var(--main);outline-offset:-1px}.addtag{margin:6px 0 2px;flex-wrap:nowrap}.addtag input{flex:1}.addtag button{white-space:nowrap}
 
+/* 꺼낸 창 */
+body.pop dialog{position:static;width:100%;max-width:none;height:100%;max-height:none;margin:0;border-radius:0;box-shadow:none}
+
 /* 네이버 */
 .nb{flex:none;width:4px;align-self:stretch;min-height:14px;border-radius:2px;background:var(--c)}.chip.nv .chipmain>span b{font-weight:700}.chip.nv .nb{margin:2px 0 2px 2px}.card.nv .cardmain{margin-left:2px}dialog header>.nb{height:20px;align-self:center}.nerr{padding:8px 16px;background:var(--warnbg);color:var(--red);font-size:14px}
 .tick[aria-busy=true]{opacity:.6}.week .chip.nv .chipmain{flex-wrap:nowrap}.struck{text-decoration:line-through;text-decoration-color:color-mix(in srgb,var(--ink2) 55%,transparent);color:var(--ink2)}.menu .check{min-height:36px}.menu .check .dot{margin:0}.spin .ic{animation:spin 1s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}
