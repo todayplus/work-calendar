@@ -3,6 +3,7 @@ import * as nv from './naver.js';
 import { N, linked, shown, byDay } from './naver.js';
 import { st as main, isOff } from './calendar.js';
 import { DOW, today, add, addMonths, dow, diff, weekStart, monthStart, monthEnd, ko, short, memoDate, plusMin } from './dates.js';
+import { drawWeek, bindSplit, grab, hover, landing, span } from './weekgrid.js';
 import { $, $$, esc, icon, pref, savePref, toast, dialog } from './ui.js';
 
 export const st = { day: today() };
@@ -34,7 +35,9 @@ function month(root) {
 }
 function week(root) {
   const from = weekStart(st.day, pref.first);
-  root.innerHTML = `<div class="week">${Array.from({ length: 7 }, (_, i) => { const d = add(from, i); return `<section class="${cls(d)} col" data-d="${d}"><div class="num">${num(d, 1)}<button type="button" class="mini" data-add="${d}" aria-label="${ko(d)}에 추가">${icon('plus')}</button></div>${on(d).map((v) => chip(v, d)).join('')}</section>`; }).join('')}</div>`;
+  const head = (d) => `${num(d, 1)}<button type="button" class="mini" data-add="${d}" aria-label="${ko(d)}에 추가">${icon('plus')}</button>`;
+  if (!phone()) return drawWeek(root, { key: 'wkNaver', from, list: on, chip, head, cls: (d) => cls(d).replace(/^cell /, ''), jump: aim, slot: (v) => ({ cls: ` nv${v.closed ? ' done' : ''}`, drag: !v.lock, style: `--c:${esc(v.cal.color)};`, html: `${tick(v, ' sm')}<button type="button" class="slotmain" data-k="${esc(v.k)}"><b>${v.t0}</b> <span>${esc(label(v))}</span>${v.loc ? `<small>${esc(v.loc)}</small>` : ''}</button>` }) });
+  root.innerHTML = `<div class="week">${Array.from({ length: 7 }, (_, i) => { const d = add(from, i); return `<section class="${cls(d)} col" data-d="${d}"><div class="num">${head(d)}</div>${on(d).map((v) => chip(v, d)).join('')}</section>`; }).join('')}</div>`;
 }
 let listTo = 60;
 function list(root) {
@@ -59,7 +62,7 @@ export function render() {
   side.hidden = view() === 'list'; if (!side.hidden) side.innerHTML = panel(st.day);
   ({ month, week, list })[view()](stage); stage.scrollTop = y; body.scrollTop = by;
   if (aim) {
-    aim = false; const box = phone() && view() !== 'list' ? body : stage; box.scrollTop = 0; const c = $(`.cell[data-d="${st.day}"]`, root);
+    aim = false; const box = phone() && view() !== 'list' ? body : stage; box.scrollTop = 0; const c = view() === 'week' && !phone() ? null : $(`.cell[data-d="${st.day}"]`, root);
     if (c) { const b = box.getBoundingClientRect(), r = c.getBoundingClientRect(); if (r.bottom > b.bottom) box.scrollTop = view() === 'week' ? r.top - b.top : r.top - b.top - Math.max(0, (b.height - r.height) / 2); }
     const p = nv.cover(add(monthStart(st.day), -7), add(view() === 'list' ? add(st.day, listTo) : monthEnd(st.day), 7)); if (p) { toast('이 기간의 일정을 네이버에서 불러오는 중입니다.'); p.catch(() => {}); }
   }
@@ -154,21 +157,21 @@ export function bind() {
     if ('key' in x) return copy(nv.appKey(), '연결 키를 복사했습니다. APP_KEY 칸에 붙여 넣으세요.');
     if (x.tick) return toggle(x.tick);
     if (x.k) { if (view() === 'month' && innerWidth < 760 && b.classList.contains('chipmain')) return select(b.closest('.cell').dataset.d); return openDetail(x.k); }
-    if (x.go !== undefined) return go(+x.go); if (x.view) return setView(x.view); if (x.add) return openEdit({ s: x.add }); if (x.more) return select(x.more);
+    if (x.go !== undefined) return go(+x.go); if (x.view) return setView(x.view); if (x.hour) return openEdit({ s: x.on, t0: x.hour }); if (x.add) return openEdit({ s: x.add }); if (x.more) return select(x.more);
     if ('sync' in x) { if (N.demo) return toast('예시 화면입니다.'); return nv.refresh(true).then(() => toast(N.error || '네이버 일정을 새로 받았습니다.'), (er) => toast(er.message, '', null, 9000)); }
     if ('cals' in x) return calMenu(b); if ('morelist' in x) { listTo += 60; aim = true; const y = $('.stage', root).scrollTop; render(); $('.stage', root).scrollTop = y; return; } if (x.d) return select(x.d);
   });
   root.addEventListener('dblclick', (e) => { const c = e.target.closest('.cell'); if (c && !e.target.closest('button')) openEdit({ s: c.dataset.d }); });
   root.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.classList.contains('cell')) select(e.target.dataset.d); });
   root.addEventListener('change', (e) => { if (e.target.closest('.bar') && e.target.type === 'date' && e.target.value) { st.day = e.target.value; aim = true; render(); } });
-  let drag = null;
-  root.addEventListener('dragstart', (e) => { const c = e.target.closest?.('.chip'); if (!c) return; drag = { k: c.dataset.k, from: c.closest('.cell').dataset.d }; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', c.title); c.classList.add('dragging'); });
-  root.addEventListener('dragend', () => { drag = null; $$('.dragging,.over', root).forEach((x) => x.classList.remove('dragging', 'over')); });
-  root.addEventListener('dragover', (e) => { const c = drag && e.target.closest('.cell'); if (!c) return; e.preventDefault(); if (!c.classList.contains('over')) { $$('.over', root).forEach((x) => x.classList.remove('over')); c.classList.add('over'); } });
+  bindSplit(root, 'wkNaver'); let drag = null;
+  root.addEventListener('dragstart', (e) => { const c = e.target.closest?.('.chip,.ws'); if (!c) return; drag = grab(e, c); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', c.title); c.classList.add('dragging'); });
+  root.addEventListener('dragend', () => { drag = null; $$('.ghost', root).forEach((x) => x.remove()); $$('.dragging,.over', root).forEach((x) => x.classList.remove('dragging', 'over')); });
+  root.addEventListener('dragover', (e) => { const dv = drag && byDay().ev.get(drag.k); if (dv && hover(e, dv, drag)) { e.preventDefault(); $$('.over', root).forEach((x) => x.classList.remove('over')); return; } const c = drag && e.target.closest('.cell'); if (!c) return; e.preventDefault(); if (!c.classList.contains('over')) { $$('.over', root).forEach((x) => x.classList.remove('over')); c.classList.add('over'); } });
   root.addEventListener('drop', (e) => {
-    const c = drag && e.target.closest('.cell'); if (!c) return; e.preventDefault(); const v = byDay().ev.get(drag.k), n = diff(drag.from, c.dataset.d); if (!v || !n) return;
-    const mid = v.t1 === '24:00', at = (k) => ({ s: add(v.s, k), e: add(mid ? add(v.e, 1) : v.e, k), t0: v.t0, t1: mid ? '00:00' : v.t1 }); toast('네이버에 저장하는 중입니다.');
-    nv.update(v.href, at(n)).then(() => toast(`${short(add(v.s, n))}로 옮겼습니다.`, '실행취소', () => nv.update(v.href, at(0)).catch((er) => toast(er.message))), (er) => toast(er.message, '', null, 9000));
+    const c = drag && e.target.closest('.cell,.tcol'); if (!c) return; e.preventDefault(); const v = byDay().ev.get(drag.k), n = v && diff(drag.from, c.dataset.d); if (!v) return;
+    const was = span(v), to = (c.matches('.tcol') ? landing(e, v, drag) : drag.ws ? { s: c.dataset.d, e: c.dataset.d, t0: '', t1: '' } : null) || { ...was, s: add(was.s, n), e: add(was.e, n) }; if (Object.keys(was).every((k) => was[k] === to[k])) return; toast('네이버에 저장하는 중입니다.');
+    nv.update(v.href, to).then(() => toast(`${short(to.s)}${to.t0 !== was.t0 ? (to.t0 ? ' ' + to.t0 : ' 종일') : ''}로 옮겼습니다.`, '실행취소', () => nv.update(v.href, was).catch((er) => toast(er.message))), (er) => toast(er.message, '', null, 9000));
   });
   let x0 = null, y0 = 0;
   root.addEventListener('touchstart', (e) => { x0 = e.target.closest('.stage') && view() !== 'list' ? e.touches[0].clientX : null; y0 = e.touches[0].clientY; }, { passive: true });

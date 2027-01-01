@@ -1,10 +1,11 @@
 // 캘린더 탭: 월·주·일·목록
-import { S, canEdit, canTick, calOf, isFar, needFar, reach } from './sync.js';
+import { S, canEdit, canTick, calOf, isFar, needFar, reach, update } from './sync.js';
 import * as auth from './auth.js';
 import { TYPES, tagName } from './rules.js';
 import { DOW, today, add, addMonths, dow, weekStart, monthStart, monthEnd, ko, short, dday, diff, nowTime, memoDate } from './dates.js';
 import { $, $$, esc, icon, pref, savePref, toast } from './ui.js';
-import { openDetail, openEdit, openRoll, toggleDone, moveTo, pickNotice } from './editor.js';
+import { openDetail, openEdit, openRoll, toggleDone, moveTo, pickNotice, undoable } from './editor.js';
+import { drawWeek, bindSplit, grab, hover, landing } from './weekgrid.js';
 
 export const st = { day: today(), byDay: new Map(), hol: new Map() };
 const VIEWS = [['month', '월'], ['week', '주'], ['day', '일'], ['list', '목록']];
@@ -84,11 +85,10 @@ function month(root) {
   body.innerHTML = `<div class="month" style="--h:${h}px">${head}${html}</div>`;
 }
 function week(root) {
-  const from = weekStart(st.day, pref.first);
-  root.innerHTML = `<div class="week">${Array.from({ length: 7 }, (_, i) => {
-    const d = add(from, i), a = onDay(d), ho = st.hol.get(d);
-    return `<section class="cell col d${dow(d)}${d === today() ? ' today' : ''}${d === st.day ? ' sel' : ''}${ho?.off ? ' holiday' : ''}" data-d="${d}"><div class="num"><b>${short(d)}</b>${ho ? `<span class="hol">${esc(ho.name)}</span>` : ''}<span class="cnt">${a.filter((v) => !v.closed).length || ''}</span><button type="button" class="mini" data-act="new" data-date="${d}" aria-label="${ko(d)}에 추가">${icon('plus')}</button></div>${a.map(chip).join('')}</section>`;
-  }).join('')}</div>`;
+  const from = weekStart(st.day, pref.first), cls = (d) => `d${dow(d)}${d === today() ? ' today' : ''}${d === st.day ? ' sel' : ''}${st.hol.get(d)?.off ? ' holiday' : ''}`;
+  const head = (d) => { const ho = st.hol.get(d); return `<b>${short(d)}</b>${ho ? `<span class="hol">${esc(ho.name)}</span>` : ''}<span class="cnt">${onDay(d).filter((v) => !v.closed).length || ''}</span><button type="button" class="mini" data-act="new" data-date="${d}" aria-label="${ko(d)}에 추가">${icon('plus')}</button>`; };
+  if (!phone()) return drawWeek(root, { key: 'wkCal', from, list: onDay, chip, head, cls, jump: aim, slot: (v) => ({ cls: v.closed ? ' done' : '', drag: canEdit(v.cal), html: `${tick(v, ' sm')}<button type="button" class="slotmain" data-k="${esc(v.k)}"><b>${v.t0}</b> <span>${esc(label(v))}</span>${v.loc ? `<small>${esc(v.loc)}</small>` : ''}</button>` }) });
+  root.innerHTML = `<div class="week">${Array.from({ length: 7 }, (_, i) => add(from, i)).map((d) => `<section class="cell col ${cls(d)}" data-d="${d}"><div class="num">${head(d)}</div>${onDay(d).map(chip).join('')}</section>`).join('')}</div>`; // 휴대폰은 폭이 좁아 날짜별 목록으로
 }
 function day(root) {
   const a = onDay(st.day), timed = a.filter((v) => v.t0), rest = a.filter((v) => !v.t0);
@@ -115,7 +115,7 @@ const title = () => (pref.view === 'month' ? `${st.day.slice(0, 4)}년 ${+st.day
 const phone = () => matchMedia('(max-width:760px)').matches;
 let aim = true; // 다음에 그릴 때 고른 날이 보이게 스크롤한다(처음 열 때, 오늘, 날짜 고르기, 보기 바꾸기)
 function reveal() {
-  const box = phone() && /month|week/.test(pref.view) ? $('#cal .body') : $('#cal .stage'); if (pref.view === 'day') return;
+  const box = phone() && /month|week/.test(pref.view) ? $('#cal .body') : $('#cal .stage'); if (pref.view === 'day' || (pref.view === 'week' && !phone())) return;
   box.scrollTop = 0; const c = $(`#cal .cell[data-d="${st.day}"]`); if (!c) return;
   const b = box.getBoundingClientRect(), r = c.getBoundingClientRect();
   if (r.bottom > b.bottom) box.scrollTop = pref.view === 'week' ? r.top - b.top : r.top - b.top - Math.max(0, (b.height - r.height) / 2);
@@ -190,7 +190,7 @@ export function bind() {
     if ('pdf' in x) return S.set.work ? pickNotice() : toast('먼저 구글 캘린더를 연결해 주세요.');
     if ('filter' in x) return filterMenu(b);
     if (x.more) return select(x.more);
-    if (x.hour) return openEdit({ s: st.day, t0: x.hour });
+    if (x.hour) return openEdit({ s: x.on || st.day, t0: x.hour });
     if ('morelist' in x) { listTo += 45; return render(); }
     if (x.d) return select(x.d);
   });
@@ -198,11 +198,16 @@ export function bind() {
   root.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.classList.contains('cell')) select(e.target.dataset.d); });
   root.addEventListener('change', (e) => { if (e.target.type === 'date' && e.target.value) { st.day = e.target.value; aim = true; render(); } });
   // 끌어서 다른 날로
-  let drag = null;
-  root.addEventListener('dragstart', (e) => { const c = e.target.closest?.('.chip'); if (!c) return; drag = { k: c.dataset.k, from: c.closest('.cell').dataset.d }; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', c.title); c.classList.add('dragging'); });
-  root.addEventListener('dragend', () => { drag = null; $$('.dragging,.over', root).forEach((x) => x.classList.remove('dragging', 'over')); });
-  root.addEventListener('dragover', (e) => { const c = drag && e.target.closest('.cell'); if (!c) return; e.preventDefault(); if (!c.classList.contains('over')) { $$('.over', root).forEach((x) => x.classList.remove('over')); c.classList.add('over'); } });
-  root.addEventListener('drop', (e) => { const c = drag && e.target.closest('.cell'); if (!c) return; e.preventDefault(); const v = S.view.get(drag.k); if (v) moveTo([v.k], add(v.s, diff(drag.from, c.dataset.d))); });
+  bindSplit(root, 'wkCal'); let drag = null;
+  root.addEventListener('dragstart', (e) => { const c = e.target.closest?.('.chip,.ws'); if (!c) return; drag = grab(e, c); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', c.title); c.classList.add('dragging'); });
+  root.addEventListener('dragend', () => { drag = null; $$('.ghost', root).forEach((x) => x.remove()); $$('.dragging,.over', root).forEach((x) => x.classList.remove('dragging', 'over')); });
+  root.addEventListener('dragover', (e) => { const dv = drag && S.view.get(drag.k); if (dv && hover(e, dv, drag)) { e.preventDefault(); $$('.over', root).forEach((x) => x.classList.remove('over')); return; } const c = drag && e.target.closest('.cell'); if (!c) return; e.preventDefault(); if (!c.classList.contains('over')) { $$('.over', root).forEach((x) => x.classList.remove('over')); c.classList.add('over'); } });
+  root.addEventListener('drop', (e) => {
+    const c = drag && e.target.closest('.cell,.tcol'); if (!c) return; e.preventDefault(); const v = S.view.get(drag.k); if (!v) return;
+    const to = c.matches('.tcol') ? landing(e, v, drag) : drag.ws ? { s: c.dataset.d, e: c.dataset.d, t0: '', t1: '' } : null; // 시간표 → 위쪽: 종일로
+    if (!to) return moveTo([v.k], add(v.s, diff(drag.from, c.dataset.d))); if (['s', 'e', 't0', 't1'].every((k) => to[k] === v[k])) return;
+    undoable(`${short(to.s)} ${to.t0 ? `${to.t0}~${to.t1}로` : '종일 일정으로'} 옮겼습니다.`, [[v.k, update(v.k, to)]]);
+  });
   // 휴대폰: 달력을 옆으로 밀어 넘기기
   let x0 = null, y0 = 0;
   root.addEventListener('touchstart', (e) => { x0 = e.target.closest('.stage') && pref.view !== 'list' ? e.touches[0].clientX : null; y0 = e.touches[0].clientY; }, { passive: true });
